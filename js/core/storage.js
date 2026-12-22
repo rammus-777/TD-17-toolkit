@@ -5,6 +5,8 @@
    One object, saved as JSON text under one key in localStorage:
      settings  – tempo, meter, volumes, toggles
      sessions  – your practice log entries
+     songs     – your song library (details, BPM, sections, links); the
+                 audio itself is in IndexedDB (media.js), not here
      ui        – small conveniences (last rudiment opened, etc.)
 
    WHY LOCALSTORAGE FOR NOW
@@ -35,6 +37,7 @@ function fresh() {
     },
     sessions: [],   // { id, at (ms timestamp), item, name, bpm, unit, rating, minutes, note }
     custom: { techniques: [] }, // things you create: your own techniques (more later)
+    songs: [],      // your song library (details only; audio lives in media.js)
     ui: {}
   };
 }
@@ -59,6 +62,7 @@ function upgrade(d) {
     settings: { ...f.settings, ...(d.settings || {}) },
     sessions: Array.isArray(d.sessions) ? d.sessions : [],
     custom: { techniques: Array.isArray(d.custom?.techniques) ? d.custom.techniques : [] },
+    songs: Array.isArray(d.songs) ? d.songs : [],
     ui: { ...(d.ui || {}) }
   };
 }

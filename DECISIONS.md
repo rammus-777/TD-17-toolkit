@@ -3,6 +3,65 @@
 Plain-language reasons behind the Toolkit's design, newest first.
 When something changes, add an entry rather than editing an old one.
 
+## December 2026: Song library and Stem lab
+
+**Audio lives in IndexedDB, song details in the normal data.** Songs'
+details (title, BPM, sections, links, notes) are small and belong in the
+backup file. Audio and stems are tens of MB each, so they go into the
+browser's database for binary data (`core/media.js`) and stay on the
+device. Stems are stored as 16-bit samples: half the space of the
+browser's 32-bit format, no audible difference. The app asks the browser
+to keep this storage ("persist") so it isn't cleared when space runs low.
+
+**Stem separation runs in the browser, in a worker.** Demucs v4 (Meta's
+HTDemucs, MIT) through ONNX Runtime Web, using the graphics chip (WebGPU)
+where available and the processor otherwise. The demucs-web library
+handles cutting the song into overlapping pieces and blending them back.
+It runs in a Web Worker so the page stays usable. The ~181 MB model is
+downloaded from Hugging Face once and kept in the browser's cache; its
+address is one constant (`MODEL_URL`), and a `modelUrl` setting can point
+elsewhere (a self-hosted copy, or a test model). Multi-threading would
+need server headers GitHub Pages can't send, so the processor path is
+single-threaded: slow on a phone, which the screen says plainly. The
+future Hub can do this much faster on the computer.
+
+**One time-stretcher for all stems.** Signalsmith Stretch (MIT) changes
+speed without changing pitch. All stems go through one multi-channel
+stretcher so they can never drift apart; a channel splitter then gives
+each stem its own volume. Mute/solo/drumless only change volumes, so they
+are instant.
+
+**The click is locked to the song through the shared clock.** With BPM
+and first beat known, each moment of the song has a beat number. Play
+tells the transport "at this audio time we're at beat X, at BPM × speed"
+(`transport.align`, with an exact-tempo option so 141.7 × 0.85 isn't
+rounded). Loops that are a whole number of beats only renumber the beats
+(`transport.relabel`), so clicks never stutter at the repeat; other loops
+re-align at each repeat. The bar's tempo +/− changes the song's speed,
+and stopping the bar stops the song: one clock, one set of controls.
+Tested: zero beat difference after play, speed changes, seeking and
+through loop repeats.
+
+**Tempo detection is our own** (`core/bpm.js`): onset strength from
+spectral flux, autocorrelation with a gentle preference for ~120 BPM, a
+check of related tempos (½, ⅔, 3⁄2, 2×), then a fine search of tempo and
+phase on the beat grid. Kick energy picks beat 1. It uses the drums stem
+when there is one. Half/double mistakes happen (as in all such tools), so
+÷2 / ×2, tapping and nudging are right there, and the click makes a wrong
+answer obvious. Spotify stopped giving apps tempo data in 2024.
+
+**Spotify: embed plus links.** The official embed plays full songs only on
+a desktop browser logged in to Premium, and only previews on phones;
+apps can't get Spotify's audio for stems or speed changes at all. So
+Spotify is for listening; the Stem lab uses your own audio files.
+
+**Details from MusicBrainz** (free, open, no key): the source is linked on
+the song, and anything you type yourself is marked as yours.
+
+**Big runtime files aren't in the offline bundle.** ONNX Runtime's ~30 MB
+WebAssembly file is only fetched on the first split (then kept by the
+service worker), so installing the app stays light.
+
 ## December 2026: Hosting on GitHub Pages, offline support
 
 **GitHub Pages, from the repository's main branch.** Free, https (needed

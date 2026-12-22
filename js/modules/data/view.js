@@ -20,7 +20,8 @@ export default {
         <p id="dStatus" class="hint"></p>
         <section class="card">
           <h2>Save a backup</h2>
-          <p>Everything (practice log and settings) in one small file. Save one before clearing your browser, and use it to move your data to another device.</p>
+          <p>Your practice log, settings, techniques and song library (details, BPM, sections, links, notes) in one small file. Save one before clearing your browser, and use it to move your data to another device.</p>
+          <p class="hint">Not included: songs' audio, stems and attached files (too big for one file). To move a song's stems, use "Save stems as WAV" on the song, then "Add stem files" on the other device.</p>
           <div class="trow"><button id="dSave" class="primary">Save backup file</button><button id="dCopy">Copy backup text</button></div>
           <p class="saved" id="dSaveMsg" role="status"></p>
         </section>

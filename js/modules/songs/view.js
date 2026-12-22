@@ -1,0 +1,902 @@
+/* =====================================================================
+   songs/view.js — the Song library and the Stem lab
+   ---------------------------------------------------------------------
+   #songs           your songs, with status and when you last played them
+   #songs/<id>      one song, in two tabs:
+     Practice  (the Stem lab) play along with the song or its stems:
+               waveform, speed without pitch change, loops and sections,
+               the click locked to the song, mixer (drumless …), splitting
+               into stems, saving stems as WAV, the practice log.
+     About     details (with where they came from), Spotify, links,
+               sheet music and other files, and your journal.
+
+   WHERE THINGS ARE KEPT
+   - Song details: store.data.songs (in your backup file).
+   - Audio, stems, attachments: IndexedDB via media.js (this device only).
+   - Moving stems to another device: "Save stems as WAV" here, then
+     "Add stem files" there.
+   ===================================================================== */
+
+import { store, esc, fmtDay, save } from '../../core/storage.js';
+import { media, packPCM, unpackPCM, newId, fmtBytes } from '../../core/media.js';
+import { decodeFile, wavBlob, saveBlob, fileName, fmtTime, RATE } from '../../core/audiofile.js';
+import { detectTempo } from '../../core/bpm.js';
+import { logPanel, RATINGS } from '../../core/practice.js';
+import { SongPlayer, MIN_RATE, MAX_RATE } from './player.js';
+import { Wave, peaksOf } from './wave.js';
+import { separate, modelReady, hasWebGPU, STEMS, STEM_NAMES, MODEL_MB, MODEL_URL } from './separate.js';
+import { searchRecording } from './lookup.js';
+
+export const STATUS = [
+  ['wishlist', 'Want to learn'], ['learning', 'Learning'], ['practising', 'Practising'],
+  ['polishing', 'Polishing'], ['done', 'Got it']
+];
+const statusName = k => (STATUS.find(s => s[0] === k) || STATUS[1])[1];
+const METERS = ['4/4', '3/4', '6/8', '12/8', '5/4', '7/8', '2/4'];
+
+let el, app, player = null, wave = null, log = null, raf = 0;
+let song = null, tab = 'practice';
+let loaded = null;     // { key, songId, peaks, names }: what the player has loaded
+let job = null;        // a running stem separation
+let solo = null;       // name of the soloed stem, if any
+let urls = [];         // object URLs to release when leaving a page
+let bound = null;      // the player event handlers this page added (removed before re-adding)
+
+const songs = () => store.data.songs;
+// The model's address. Normally the Hugging Face copy; can be pointed at
+// another copy (a self-hosted one, or a test model) via the "modelUrl" setting.
+const modelUrl = () => store.ui('modelUrl') || MODEL_URL;
+const byId = id => songs().find(s => s.id === id);
+const touch = s => { s.updated = Date.now(); save(); };
+const q = s => el.querySelector(s);
+const freeUrls = () => { urls.forEach(u => URL.revokeObjectURL(u)); urls = []; };
+
+export default {
+  id: 'songs', title: 'Songs',
+  mount(root, a, rest = []) {
+    el = root; app = a;
+    app.onSpace = () => { if (song && player?.node && tab === 'practice') { player.toggle(); return true; } return false; };
+    this.route(rest);
+  },
+  route(rest = []) {
+    const id = rest[0];
+    if (id && byId(id)) openSong(byId(id), rest[1]);
+    else showList();
+  },
+  unmount() {
+    cancelAnimationFrame(raf);
+    job?.cancel(); job = null;
+    player?.dispose(); player = app.songPlayer = null;
+    wave?.dispose(); wave = null;
+    log?.dispose(); log = null;
+    freeUrls();
+    app.onSpace = null;
+    song = null; loaded = null;
+  }
+};
+
+/* =====================================================================
+   THE LIST
+   ===================================================================== */
+
+function lastPlayed(s) {
+  const mine = store.data.sessions.filter(x => x.item === 'song:' + s.id);
+  return mine.length ? Math.max(...mine.map(x => x.at)) : 0;
+}
+
+async function showList() {
+  leaveSong();
+  const filter = store.ui('songFilter') || 'all';
+  const term = (store.ui('songSearch') || '').toLowerCase();
+  const list = songs()
+    .filter(s => filter === 'all' || s.status === filter)
+    .filter(s => !term || `${s.title} ${s.artist}`.toLowerCase().includes(term))
+    .sort((x, y) => (lastPlayed(y) || y.updated || 0) - (lastPlayed(x) || x.updated || 0));
+  el.innerHTML = `
+    <div class="page">
+      <header class="dhead"><div><p class="kicker">Song library</p><h1>Songs</h1></div>
+        <button id="sNew" class="primary">+ Add song</button></header>
+      <form id="sAdd" class="form addsong" hidden>
+        <div class="trow">
+          <label class="grow">Title <input id="sTitle" type="text" required placeholder="One Armed Scissor"></label>
+          <label class="grow">Artist <input id="sArtist" type="text" placeholder="At the Drive-In"></label>
+        </div>
+        <div class="trow"><button class="primary">Add</button><button type="button" id="sCancel">Cancel</button></div>
+      </form>
+      <div class="trow filters">
+        <input id="sSearch" type="search" placeholder="Search your songs" value="${esc(store.ui('songSearch') || '')}" aria-label="Search songs">
+        <div class="seg" id="sFilter">${[['all', 'All'], ...STATUS].map(([k, n]) => `<button data-f="${k}" aria-pressed="${k === filter}">${n}</button>`).join('')}</div>
+      </div>
+      ${list.length ? `<ul class="songlist">${list.map(s => {
+        const lp = lastPlayed(s);
+        return `<li><a href="#songs/${s.id}">
+          <span class="st st-${s.status}">${statusName(s.status)}</span>
+          <b>${esc(s.title)}</b><span class="by">${esc(s.artist || '')}</span>
+          <span class="meta">${s.bpm ? `${s.bpm} BPM · ` : ''}${s.audio?.stems?.length ? 'Stems' : s.audio ? 'Audio' : 'No audio yet'}${lp ? ` · played ${fmtDay(lp)}` : ''}</span></a></li>`;
+      }).join('')}</ul>` : `<p class="empty">${songs().length ? 'No songs match.' : 'No songs yet. Add the first one you\'re working on.'}</p>`}
+      <p class="hint" id="sUsage"></p>
+    </div>`;
+  q('#sNew').onclick = () => { q('#sAdd').hidden = false; q('#sTitle').focus(); };
+  q('#sCancel').onclick = () => { q('#sAdd').hidden = true; };
+  q('#sAdd').onsubmit = e => {
+    e.preventDefault();
+    const s = { id: newId(), title: q('#sTitle').value.trim(), artist: q('#sArtist').value.trim(), status: 'learning',
+      meter: [4, 4], rate: 1, links: [], files: [], sections: [], mix: {}, created: Date.now(), updated: Date.now() };
+    if (!s.title) return;
+    songs().push(s); save();
+    location.hash = `#songs/${s.id}/about`;
+  };
+  q('#sSearch').oninput = e => { store.ui('songSearch', e.target.value); showListSoon(); };
+  q('#sFilter').onclick = e => { const b = e.target.closest('button'); if (b) { store.ui('songFilter', b.dataset.f); showList(); } };
+  const u = await media.usage();
+  if (u?.usage && q('#sUsage')) q('#sUsage').textContent = `Audio and files stored in this browser: ${fmtBytes(u.usage)}${u.quota ? ` of about ${fmtBytes(u.quota)} available` : ''}.`;
+}
+let listTimer;
+function showListSoon() {
+  clearTimeout(listTimer);
+  listTimer = setTimeout(async () => {
+    const pos = q('#sSearch')?.selectionStart;
+    await showList();
+    const s = q('#sSearch'); if (s) { s.focus(); s.setSelectionRange(pos, pos); }
+  }, 250);
+}
+
+/* =====================================================================
+   ONE SONG
+   ===================================================================== */
+
+// Tidy up the page's pieces (but keep the loaded song if staying on it).
+function clearPage() {
+  cancelAnimationFrame(raf);
+  log?.dispose(); log = null;
+  wave?.dispose(); wave = null;
+  freeUrls();
+}
+function leaveSong() {
+  if (!song) return;
+  clearPage();
+  player?.dispose(); player = app.songPlayer = null; bound = null;
+  loaded = null; song = null;
+}
+
+function openSong(s, t) {
+  if (song !== s) { leaveSong(); song = s; solo = null; } else clearPage();
+  tab = t === 'about' ? 'about' : t === 'practice' ? 'practice' : (s.audio ? 'practice' : 'about');
+  store.ui('lastSong', s.id);
+  el.innerHTML = `
+    <div class="page song">
+      <p class="crumb"><a href="#songs">← Songs</a></p>
+      <header class="dhead"><div><p class="kicker">${esc(s.artist || 'Song')}</p><h1>${esc(s.title)}</h1></div>
+        <label class="stpick">Status <select id="sStatus">${STATUS.map(([k, n]) => `<option value="${k}" ${k === s.status ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+      </header>
+      <div class="tabs" role="tablist">
+        <a role="tab" href="#songs/${s.id}/practice" aria-selected="${tab === 'practice'}">Practice</a>
+        <a role="tab" href="#songs/${s.id}/about" aria-selected="${tab === 'about'}">About & journal</a>
+      </div>
+      <div id="sBody"></div>
+    </div>`;
+  q('#sStatus').onchange = e => { s.status = e.target.value; touch(s); };
+  if (tab === 'practice') practiceTab(s); else aboutTab(s);
+}
+
+/* ---------------------------------------------------------------------
+   PRACTICE (the Stem lab)
+   --------------------------------------------------------------------- */
+
+function beatInfo(s) {
+  if (!s.bpm) return null;
+  const [n, d] = s.meter || [4, 4];
+  return { bpm: s.bpm, offset: s.offset || 0, meter: [n, d], beatsPerBar: n * 4 / d };
+}
+
+async function practiceTab(s) {
+  const body = q('#sBody');
+  if (!s.audio) {
+    body.innerHTML = `
+      <section class="addaudio">
+        <h2>Add the song's audio</h2>
+        <p>Pick an audio file of the song from this device: mp3, FLAC, WAV, M4A or OGG (for example a track ripped from your CD).
+          Spotify songs can't be used here: Spotify doesn't let apps record or process its audio.</p>
+        <label class="filebtn primary">Choose audio file <input type="file" id="sFile" accept="audio/*,.flac,.m4a,.mp3,.wav,.ogg" hidden></label>
+        <p class="hint">Already split this song somewhere else (the Toolkit on another device, Ableton …)?
+          <label class="linkish">Add stem files instead <input type="file" id="sStemFiles" accept="audio/*,.flac,.wav,.mp3" multiple hidden></label></p>
+        <p class="saved" id="sMsg" role="status"></p>
+      </section>`;
+    q('#sFile').onchange = e => e.target.files[0] && addAudio(s, e.target.files[0]);
+    q('#sStemFiles').onchange = e => e.target.files.length && addStemFiles(s, [...e.target.files]);
+    return;
+  }
+  const hasStems = !!s.audio.stems?.length;
+  body.innerHTML = `
+    <section class="player">
+      <canvas id="sWave" class="wave" aria-label="Waveform: tap to jump, drag to choose a loop"></canvas>
+      <div class="trow ptrow">
+        <button id="sPlay" class="bigplay" disabled>Loading…</button>
+        <button id="sBack" aria-label="Back to start of loop or song">⏮</button>
+        <button id="sRew" aria-label="Back 5 seconds">−5s</button>
+        <button id="sFwd" aria-label="Forward 5 seconds">+5s</button>
+        <span class="ptime"><b id="sPos">0:00</b> / <span id="sDur">${fmtTime(s.audio.duration)}</span></span>
+        <label class="zoom">Zoom <select id="sZoom"><option value="0">Whole song</option><option value="30">30 s</option><option value="10">10 s</option></select></label>
+      </div>
+      <p class="hint">Tap the waveform to jump there, drag across it to choose a loop.</p>
+
+      <div class="pgrid">
+        <div class="pbox">
+          <h3>Speed</h3>
+          <div class="trow"><button id="sSlower">−5%</button><b id="sRate" class="big"></b><button id="sFaster">+5%</button></div>
+          <input type="range" id="sRateR" min="${MIN_RATE * 100}" max="${MAX_RATE * 100}" step="1" aria-label="Speed">
+          <p class="hint" id="sRateHint"></p>
+        </div>
+        <div class="pbox">
+          <h3>Loop</h3>
+          <div class="trow">
+            <label class="chk"><input type="checkbox" id="sLoopOn"> Loop</label>
+            <button id="sSetA">Start here</button><button id="sSetB">End here</button>
+          </div>
+          <p class="hint" id="sLoopText"></p>
+          <label class="chk"><input type="checkbox" id="sSnap"> Snap to beats</label>
+        </div>
+        <div class="pbox">
+          <h3>Click</h3>
+          <label class="chk"><input type="checkbox" id="sClick"> Click with the song</label>
+          <label class="chk"><input type="checkbox" id="sCountIn"> Count-in bar</label>
+          <p class="hint" id="sClickHint"></p>
+        </div>
+      </div>
+    </section>
+
+    <section class="mixer">
+      <h2>Mixer</h2>
+      ${hasStems ? `<div class="seg" id="sPresets"><button data-p="all">Everything</button><button data-p="drumless">Drumless</button><button data-p="drums">Drums only</button></div>` : ''}
+      <div id="sTracks"></div>
+      <label class="vol">Song volume <input type="range" id="sVol" min="0" max="100"></label>
+    </section>
+
+    <section class="stems" id="sStems"></section>
+
+    <section class="tempo">
+      <h2>Tempo and beats</h2>
+      <div class="trow">
+        <label>BPM <input type="number" id="sBpm" min="30" max="300" step="0.1" value="${s.bpm || ''}" placeholder="?"></label>
+        <button id="sHalf" title="Half the tempo">÷2</button><button id="sDouble" title="Double the tempo">×2</button>
+        <button id="sTap">Tap</button>
+        <button id="sDetect">Detect from audio</button>
+        <label>Time <select id="sMeter">${METERS.map(m => `<option ${m === (s.meter || [4, 4]).join('/') ? 'selected' : ''}>${m}</option>`).join('')}</select></label>
+      </div>
+      <p class="hint" id="sBpmSrc"></p>
+      <div class="trow">
+        <button id="sDownbeat">Beat 1 is here (at the playhead)</button>
+        <button id="sEarlier" aria-label="Beats 10 ms earlier">◀ 10 ms</button><button id="sLater" aria-label="Beats 10 ms later">10 ms ▶</button>
+      </div>
+      <p class="hint">Turn the click on and listen: if it drifts or sits between beats, nudge it, tap again, or use ÷2 / ×2.</p>
+    </section>
+
+    <section class="sections">
+      <h2>Sections</h2>
+      <ul class="seclist" id="sSecs"></ul>
+      <form class="trow" id="sSecAdd">
+        <input type="text" id="sSecName" placeholder="Name, e.g. Verse 1, Fill into chorus" aria-label="Section name">
+        <button class="primary">Save the loop as a section</button>
+      </form>
+    </section>
+
+    <section class="logit" id="sLog"></section>`;
+
+  // Controls that don't need the audio.
+  setupTempo(s);
+  setupSections(s);
+  log = logPanel(q('#sLog'), app, () => songLogItem(s), () => {});
+
+  // The player.
+  if (!player) player = app.songPlayer = new SongPlayer(app);
+  player.beat = beatInfo(s);
+  player.rate = s.rate || 1;
+  player.loop = s.loop?.b > s.loop?.a ? { on: !!s.loop.on, a: s.loop.a, b: s.loop.b } : { on: false, a: 0, b: 0 };
+  player.click = !!s.bpm && store.ui('songClick') !== false;
+  player.countIn = store.settings.countIn;
+  player.setVolume(store.settings.songVolume ?? 0.9);
+  wave = new Wave(q('#sWave'), {
+    onSeek: sec => player.seek(sec),
+    onLoop: (a, b) => setLoop(s, snap(s, a), snap(s, b), true)
+  });
+  wave.beat = player.beat; wave.sections = s.sections || []; wave.loop = player.loop;
+  bindPlayer(s);
+  renderStems(s);
+  // Already loaded (just switched tabs)? Then don't decode it all again.
+  const key = [s.id, (s.audio.stems || []).join(','), s.audio.added, s.audio.split?.at].join('|');
+  try {
+    if (loaded?.key === key && player.node) {
+      wave.set(loaded.peaks, player.duration);
+      renderTracks(s);
+      q('#sPlay').disabled = false; syncPlay(); tick();
+    } else await loadAudio(s, key);
+  } catch (err) {
+    q('#sPlay').textContent = 'Can\'t play';
+    q('#sStems').innerHTML = `<p class="warn">Couldn't load this song's audio: ${esc(err.message)}</p>`;
+  }
+}
+
+function songLogItem(s) {
+  const r = player?.rate ?? s.rate ?? 1, pct = Math.round(r * 100);
+  const bpm = s.bpm ? Math.round(s.bpm * r) : 0;
+  return {
+    item: 'song:' + s.id, name: s.title, meter: s.meter || [4, 4],
+    hint: `At ${pct}% speed${bpm ? ` (${bpm} BPM)` : ''}. How did it go?`,
+    extra: { speed: r, bpm: bpm || 0, shown: bpm ? String(bpm) : `${pct}%`, unit: bpm ? '♩' : 'speed' }
+  };
+}
+
+/** Load the song (or its stems) from storage into the player and waveform. */
+async function loadAudio(s, key) {
+  const tracks = [];
+  let original = null;
+  if (s.audio.stems?.length) {
+    for (const name of s.audio.stems) {
+      const p = await media.get(`${s.id}:stem:${name}`);
+      if (p) tracks.push({ name, channels: unpackPCM(p) });
+    }
+  }
+  if (!tracks.length) {
+    original = await media.get(`${s.id}:original`);
+    if (!original) throw new Error('the audio is missing from this browser (was it added on another device?)');
+    const d = await decodeFile(original);
+    tracks.push({ name: 'song', channels: d.channels });
+    if (!s.audio.duration) { s.audio.duration = d.duration; touch(s); }
+  }
+  if (song !== s) return;                        // left the page meanwhile
+  const peaks = peaksOf(tracks.flatMap(t => t.channels));
+  // Keep only what's small. Saving stems or detecting the tempo reads
+  // them from storage again, so a long song doesn't sit in memory twice.
+  loaded = { key, songId: s.id, packed: null, peaks, names: tracks.map(t => t.name) };
+  wave.set(peaks, tracks[0].channels[0].length / RATE);
+  await player.load(tracks);
+  if (song !== s) return;
+  renderTracks(s);
+  const b = q('#sPlay'); b.disabled = false; syncPlay();
+  tick();
+}
+
+function bindPlayer(s) {
+  const on = (id, ev, fn) => { const x = q(id); if (x) x[ev] = fn; };
+  on('#sPlay', 'onclick', () => player.toggle());
+  on('#sBack', 'onclick', () => player.seek(player.loop.on ? player.loop.a : 0));
+  on('#sRew', 'onclick', () => player.seek(player.position() - 5));
+  on('#sFwd', 'onclick', () => player.seek(player.position() + 5));
+  on('#sZoom', 'onchange', e => { wave.zoom = +e.target.value; wave.draw(); });
+  // Speed
+  const setRate = r => { player.setRate(r); s.rate = player.rate; touch(s); showRate(s); };
+  on('#sSlower', 'onclick', () => setRate(Math.round(player.rate * 20 - 1) / 20));
+  on('#sFaster', 'onclick', () => setRate(Math.round(player.rate * 20 + 1) / 20));
+  on('#sRateR', 'oninput', e => setRate(e.target.value / 100));
+  if (bound) { player.removeEventListener('rate', bound.rate); player.removeEventListener('state', bound.state); }
+  bound = { rate: () => { s.rate = player.rate; touch(s); showRate(s); log?.refresh(); }, state: syncPlay };
+  player.addEventListener('rate', bound.rate);
+  player.addEventListener('state', bound.state);
+  showRate(s);
+  // Loop
+  on('#sLoopOn', 'onchange', e => setLoop(s, player.loop.a, player.loop.b, e.target.checked));
+  on('#sSetA', 'onclick', () => setLoop(s, snap(s, player.position()), Math.max(player.loop.b, snap(s, player.position()) + 1), true));
+  on('#sSetB', 'onclick', () => setLoop(s, Math.min(player.loop.a, snap(s, player.position()) - 1), snap(s, player.position()), true));
+  q('#sSnap').checked = store.ui('songSnap') !== false;
+  on('#sSnap', 'onchange', e => store.ui('songSnap', e.target.checked));
+  showLoop(s);
+  // Click
+  q('#sClick').checked = player.click; q('#sCountIn').checked = player.countIn;
+  on('#sClick', 'onchange', e => { player.click = e.target.checked; store.ui('songClick', e.target.checked); if (player.playing) { player.pause(); player.play(); } });
+  on('#sCountIn', 'onchange', e => { player.countIn = e.target.checked; store.set('countIn', e.target.checked); });
+  showClickHint(s);
+  // Volume
+  q('#sVol').value = Math.round((store.settings.songVolume ?? 0.9) * 100);
+  on('#sVol', 'oninput', e => { const v = e.target.value / 100; player.setVolume(v); store.set('songVolume', v); });
+}
+
+function syncPlay() {
+  const b = q('#sPlay'); if (!b || b.disabled) return;
+  b.textContent = player.playing ? 'Pause' : 'Play'; b.classList.toggle('on', player.playing);
+}
+
+function showRate(s) {
+  const r = player.rate, pct = Math.round(r * 100);
+  q('#sRate').textContent = `${pct}%`;
+  q('#sRateR').value = pct;
+  q('#sRateHint').textContent = s.bpm ? `${Math.round(s.bpm * r * 10) / 10} BPM (original ${s.bpm})` : 'Set the BPM below to see the tempo.';
+}
+
+function showClickHint(s) {
+  const x = q('#sClickHint'); if (!x) return;
+  q('#sClick').disabled = q('#sCountIn').disabled = !s.bpm;
+  x.textContent = s.bpm ? 'The click follows the song at any speed. The tempo +/− in the bottom bar changes the song\'s speed too.' : 'Needs the song\'s BPM (below).';
+}
+
+/* ---- loops ---- */
+function snap(s, sec) {
+  if (!s.bpm || store.ui('songSnap') === false) return Math.max(0, sec);
+  const bs = 60 / s.bpm, off = s.offset || 0;
+  return Math.max(0, off + Math.round((sec - off) / bs) * bs);
+}
+function setLoop(s, a, b, on) {
+  a = Math.max(0, a); b = Math.min(player.duration || s.audio?.duration || b, b);
+  if (b <= a) { b = a + (s.bpm ? 240 / s.bpm : 4); }
+  player.setLoop(on, a, b);
+  s.loop = { on: player.loop.on, a, b }; touch(s);
+  wave.loop = player.loop; wave.draw();
+  showLoop(s);
+}
+function showLoop(s) {
+  const { on, a, b } = player.loop;
+  q('#sLoopOn').checked = on;
+  const bars = s.bpm && b > a ? (b - a) * s.bpm / 60 / beatInfo(s).beatsPerBar : 0;
+  q('#sLoopText').textContent = b > a ? `${fmtTime(a)} – ${fmtTime(b)}${bars ? ` · ${Math.round(bars * 100) / 100} bars` : ''}` : 'Drag across the waveform, or use the buttons while it plays.';
+}
+
+/* ---- the mixer ---- */
+function stemGain(s, name) {
+  const m = s.mix?.[name] || {};
+  if (solo) return name === solo ? (m.vol ?? 1) : 0;
+  return m.mute ? 0 : (m.vol ?? 1);
+}
+function applyMix(s) { for (const name of player.names) player.setGain(name, stemGain(s, name)); }
+function renderTracks(s) {
+  const box = q('#sTracks'); if (!box) return;
+  s.mix = s.mix || {};
+  box.innerHTML = player.names.map(name => {
+    const m = s.mix[name] || {};
+    return `<div class="track${player.names.length > 1 ? '' : ' single'}" data-n="${name}">
+      <span class="tname">${esc(STEM_NAMES[name] || name)}</span>
+      ${player.names.length > 1 ? `<button class="mute" aria-pressed="${!!m.mute}">Mute</button><button class="solo" aria-pressed="${solo === name}">Solo</button>` : ''}
+      <input type="range" min="0" max="150" value="${Math.round((m.vol ?? 1) * 100)}" aria-label="${esc(STEM_NAMES[name] || name)} volume">
+    </div>`;
+  }).join('');
+  box.onclick = e => {
+    const row = e.target.closest('.track'); if (!row) return;
+    const n = row.dataset.n; s.mix[n] = s.mix[n] || {};
+    if (e.target.classList.contains('mute')) s.mix[n].mute = !s.mix[n].mute;
+    else if (e.target.classList.contains('solo')) solo = solo === n ? null : n;
+    else return;
+    touch(s); applyMix(s); renderTracks(s);
+  };
+  box.oninput = e => {
+    const row = e.target.closest('.track'); if (!row) return;
+    const n = row.dataset.n; s.mix[n] = { ...(s.mix[n] || {}), vol: e.target.value / 100 };
+    touch(s); applyMix(s);
+  };
+  const pre = q('#sPresets');
+  if (pre) pre.onclick = e => {
+    const p = e.target.closest('button')?.dataset.p; if (!p) return;
+    solo = null;
+    for (const n of player.names) s.mix[n] = { ...(s.mix[n] || {}), mute: p === 'drumless' ? n === 'drums' : p === 'drums' ? n !== 'drums' : false };
+    touch(s); applyMix(s); renderTracks(s);
+  };
+  applyMix(s);
+}
+
+/* ---- stems: split, save, add, remove ---- */
+async function renderStems(s) {
+  const box = q('#sStems'); if (!box) return;
+  const hasStems = !!s.audio.stems?.length;
+  if (job?.songId === s.id) { progressBox(); return; }   // a split is running: show its progress
+  const [cached, gpu] = await Promise.all([modelReady(modelUrl()), hasWebGPU()]);
+  if (song !== s || !q('#sStems')) return;
+  box.innerHTML = hasStems ? `
+      <h2>Stems</h2>
+      <p>Split into ${s.audio.stems.map(n => STEM_NAMES[n] || n).join(', ')}.</p>
+      <div class="trow">
+        <button id="sSaveStems">Save stems as WAV</button>
+        <button id="sSaveMix">Save the current mix as WAV</button>
+        <label class="filebtn">Replace with stem files <input type="file" id="sStemFiles" accept="audio/*,.flac,.wav,.mp3" multiple hidden></label>
+        <button id="sDropStems" class="danger">Remove stems</button>
+      </div>
+      <p class="hint">WAV files open in Ableton and any other audio app. "Current mix" uses the mixer settings above (for example drumless), at normal speed.</p>`
+    : `
+      <h2>Split into stems</h2>
+      <p>Separates drums, bass, vocals and guitars/other, so you can play along drumless, hear the drums on their own, or slow down just the part you're learning.</p>
+      <ul class="hint">
+        <li>${cached ? 'The separation model is already downloaded.' : `The first time, this downloads the separation model (about ${MODEL_MB} MB, once). Wi-Fi recommended.`}</li>
+        <li>${gpu ? 'This browser can use the graphics chip, so it should take a few minutes.' : 'This browser can\'t use the graphics chip here, so it runs on the processor: it works, but can take a long time (often 15–40 minutes for a song on a phone). A computer with Chrome, Edge or Firefox is much faster.'}</li>
+        <li>Keep this page open while it works. Your original audio is kept either way.</li>
+      </ul>
+      <div class="trow">
+        <button id="sSplit" class="primary">Split into stems</button>
+        <label class="filebtn">Add stem files instead <input type="file" id="sStemFiles" accept="audio/*,.flac,.wav,.mp3" multiple hidden></label>
+      </div>`;
+  const on = (id, fn) => { const x = q(id); if (x) x.onclick = fn; };
+  on('#sSplit', () => runSplit(s));
+  on('#sSaveStems', () => saveStems(s));
+  on('#sSaveMix', () => saveMix(s));
+  on('#sDropStems', async e => {
+    const b = e.target;
+    if (b.dataset.armed !== '1') { b.dataset.armed = '1'; b.textContent = 'Tap again to remove the stems (the original stays)'; return; }
+    await media.delPrefix(`${s.id}:stem:`);
+    s.audio.stems = []; touch(s);
+    if (!await media.get(`${s.id}:original`)) s.audio = null;
+    openSong(s, 'practice');
+  });
+  const f = q('#sStemFiles'); if (f) f.onchange = e => e.target.files.length && addStemFiles(s, [...e.target.files]);
+}
+
+function progressBox() {
+  const box = q('#sStems'); if (!box) return;
+  box.innerHTML = `<h2>Splitting into stems…</h2>
+    <progress id="sProg" max="1" value="${job?.last?.value || 0}"></progress>
+    <p id="sProgText" class="hint">${esc(job?.last?.text || 'Getting ready…')}</p>
+    <button id="sCancelSplit">Cancel</button>`;
+  q('#sCancelSplit').onclick = () => job?.cancel();
+}
+
+async function runSplit(s) {
+  if (job) { q('#sStems').innerHTML = '<p class="warn">Another song is being split right now. Wait for it to finish (or cancel it on that song).</p>'; return; }
+  job = { songId: s.id, last: null, cancel() {} };
+  progressBox();
+  try {
+    await media.persist();
+    const original = await media.get(`${s.id}:original`);
+    if (!original) throw new Error('the original audio isn\'t on this device');
+    const { channels } = await decodeFile(original);
+    let tSep = 0;
+    const show = (value, text) => {
+      job.last = { value, text };
+      const prog = q('#sProg'), txt = q('#sProgText');
+      if (prog && song === s) { prog.value = value; txt.textContent = text; }
+    };
+    const run = separate(channels, {
+      modelUrl: modelUrl(),
+      onProgress: p => {
+        if (p.phase === 'download') show(p.done / p.total * 0.3, `Downloading the model: ${fmtBytes(p.done)} of ${fmtBytes(p.total)}`);
+        else if (p.phase === 'model-cached' || p.phase === 'loading') show(0.3, `Starting the model (${p.backend === 'webgpu' ? 'graphics chip' : p.backend === 'wasm' ? 'processor' : '…'})…`);
+        else if (p.phase === 'separate' && p.total > 1) {
+          if (!tSep) tSep = performance.now();
+          const el = (performance.now() - tSep) / 1000, left = p.done ? el / p.done * (p.total - p.done) : 0;
+          show(0.3 + 0.7 * p.done / p.total, `Separating: part ${p.done} of ${p.total}${p.done > 1 ? ` · about ${Math.max(1, Math.ceil(left / 60))} min left` : ''}`);
+        }
+      }
+    });
+    job.cancel = run.cancel;
+    const r = await run.promise;
+    job = null;
+    const t = q('#sProgText'); if (t && song === s) t.textContent = 'Saving the stems…';
+    for (const name of STEMS) await media.put(`${s.id}:stem:${name}`, packPCM(r.stems[name], RATE));
+    s.audio.stems = [...STEMS];
+    s.audio.split = { at: Date.now(), backend: r.backend, seconds: Math.round(r.seconds), by: 'Demucs v4 (HTDemucs) in the browser' };
+    s.mix = { ...(s.mix || {}) };
+    touch(s);
+    if (song === s) openSong(s, 'practice');
+  } catch (err) {
+    job = null;
+    if (song !== s) return;
+    const cancelled = err.message === 'cancelled';
+    const box2 = q('#sStems');
+    if (box2) box2.innerHTML = `<p class="${cancelled ? 'hint' : 'warn'}">${cancelled ? 'Cancelled. Nothing was changed.' : `The split didn't work: ${esc(err.message)}`}</p>`;
+    setTimeout(() => song === s && renderStems(s), cancelled ? 1500 : 8000);
+  }
+}
+
+async function saveStems(s) {
+  for (const name of s.audio.stems) {
+    const p = loaded?.packed?.[name] || await media.get(`${s.id}:stem:${name}`);
+    if (p) saveBlob(wavBlob(unpackPCM(p), p.sampleRate), fileName(`${s.title} - ${STEM_NAMES[name] || name}.wav`));
+  }
+}
+
+async function saveMix(s) {
+  let out = null, sr = RATE, desc = [];
+  for (const name of s.audio.stems) {
+    const g = stemGain(s, name); if (!g) continue;
+    const p = loaded?.packed?.[name] || await media.get(`${s.id}:stem:${name}`); if (!p) continue;
+    const ch = unpackPCM(p); sr = p.sampleRate;
+    if (!out) out = ch.map(c => new Float32Array(c.length));
+    ch.forEach((c, i) => { for (let j = 0; j < c.length; j++) out[i][j] += c[j] * g; });
+    desc.push(STEM_NAMES[name] || name);
+  }
+  if (!out) return;
+  const tag = desc.length === s.audio.stems.length ? 'mix' : s.audio.stems.length - desc.length === 1 && !desc.includes('Drums') ? 'drumless' : desc.join(' + ');
+  saveBlob(wavBlob(out, sr), fileName(`${s.title} - ${tag}.wav`));
+}
+
+async function addAudio(s, file) {
+  const msg = q('#sMsg');
+  msg.textContent = 'Reading the file…';
+  try {
+    const d = await decodeFile(file);
+    await media.persist();
+    await media.put(`${s.id}:original`, file);
+    s.audio = { name: file.name, type: file.type, size: file.size, duration: d.duration, added: Date.now(), stems: [] };
+    if (!s.length) s.length = Math.round(d.duration);
+    touch(s);
+    openSong(s, 'practice');
+  } catch (err) {
+    msg.textContent = `That file couldn't be read as audio (${err.message}). Try mp3, FLAC or WAV.`;
+  }
+}
+
+// Stem files from elsewhere: named by what's in the file name.
+function stemNameFor(file) {
+  const n = file.name.toLowerCase();
+  if (/drum/.test(n)) return 'drums';
+  if (/bass/.test(n)) return 'bass';
+  if (/vocal|voice|vox/.test(n)) return 'vocals';
+  if (/other|guitar|gtr|keys|piano|synth|instrument/.test(n)) return 'other';
+  return n.replace(/\.[a-z0-9]+$/, '').replace(/[^a-z0-9]+/g, '-').slice(0, 24) || 'stem';
+}
+async function addStemFiles(s, files) {
+  const status = q('#sMsg') || q('#sStems');
+  const say = t => { if (status) status.textContent = t; };
+  try {
+    say('Reading the stem files…');
+    const decoded = [];
+    for (const f of files) decoded.push({ name: stemNameFor(f), ...(await decodeFile(f)) });
+    // All stems must be the same length: pad short ones with silence.
+    const len = Math.max(...decoded.map(d => d.channels[0].length));
+    await media.persist();
+    await media.delPrefix(`${s.id}:stem:`);
+    const names = [];
+    for (const d of decoded) {
+      let name = d.name, k = 2;
+      while (names.includes(name)) name = `${d.name}-${k++}`;
+      const ch = d.channels.map(c => { const o = new Float32Array(len); o.set(c); return o; });
+      await media.put(`${s.id}:stem:${name}`, packPCM(ch, RATE));
+      names.push(name);
+    }
+    s.audio = { ...(s.audio || { name: 'stems', added: Date.now() }), stems: names, duration: len / RATE,
+      split: { at: Date.now(), by: 'stem files you added' } };
+    touch(s);
+    openSong(s, 'practice');
+  } catch (err) { say(`Couldn't add those files: ${err.message}`); }
+}
+
+/* ---- tempo ---- */
+function setupTempo(s) {
+  const showSrc = () => {
+    const src = q('#sBpmSrc'); if (!src) return;
+    src.textContent = s.bpm ? `${s.bpm} BPM, ${s.bpmSource || 'entered'}${s.offset ? ` · beat 1 at ${s.offset.toFixed(3)} s` : ''}.` : 'Unknown. Type it, tap along, or detect it from the audio.';
+  };
+  const changed = () => {
+    touch(s); showSrc();
+    if (player) { player.beat = beatInfo(s); if (!s.bpm) player.click = false; }
+    if (wave) { wave.beat = beatInfo(s); wave.draw(); }
+    if (player?.playing) { player.pause(); player.play(); }
+    if (q('#sClick')) { q('#sClick').checked = player?.click; showClickHint(s); showRate(s); showLoop(s); }
+  };
+  const setBpm = (v, src) => {
+    s.bpm = v ? Math.round(v * 10) / 10 : null; s.bpmSource = src;
+    q('#sBpm').value = s.bpm || '';
+    if (s.bpm && store.ui('songClick') !== false && player) player.click = true;
+    changed();
+  };
+  q('#sBpm').onchange = e => setBpm(+e.target.value || null, 'entered');
+  q('#sHalf').onclick = () => s.bpm && setBpm(s.bpm / 2, (s.bpmSource || 'entered') + ', halved');
+  q('#sDouble').onclick = () => s.bpm && setBpm(s.bpm * 2, (s.bpmSource || 'entered') + ', doubled');
+  q('#sMeter').onchange = e => { s.meter = e.target.value.split('/').map(Number); changed(); };
+  // Tap: the average gap between your last few taps.
+  let taps = [];
+  q('#sTap').onclick = () => {
+    const t = performance.now();
+    taps = taps.filter(x => t - x < 3000).concat(t).slice(-8);
+    if (taps.length >= 3) {
+      const gaps = taps.slice(1).map((x, i) => x - taps[i]);
+      setBpm(60000 / (gaps.reduce((a, b) => a + b, 0) / gaps.length), 'tapped');
+    } else q('#sBpmSrc').textContent = 'Keep tapping on the beat…';
+  };
+  q('#sDetect').onclick = async () => {
+    const b = q('#sDetect'); b.disabled = true; b.textContent = 'Listening…';
+    try {
+      // The drums stem gives the clearest beat, if we have it.
+      let channels;
+      if (s.audio?.stems?.includes('drums')) channels = unpackPCM(loaded?.packed?.drums || await media.get(`${s.id}:stem:drums`));
+      else channels = (await decodeFile(await media.get(`${s.id}:original`))).channels;
+      await new Promise(r => setTimeout(r, 30));      // let the button update first
+      const r = detectTempo(channels, RATE, beatInfo({ bpm: 1, meter: s.meter })?.beatsPerBar || 4);
+      if (!r) throw new Error('not enough audio');
+      s.offset = r.offset;
+      setBpm(r.bpm, `detected from the ${s.audio?.stems?.includes('drums') ? 'drums stem' : 'audio'}${r.confidence < 0.4 ? ' (not sure: check it with the click)' : ''}`);
+    } catch (err) { q('#sBpmSrc').textContent = `Couldn't detect it: ${err.message}`; }
+    b.disabled = false; b.textContent = 'Detect from audio';
+  };
+  q('#sDownbeat').onclick = () => {
+    if (!s.bpm) { q('#sBpmSrc').textContent = 'Set the BPM first.'; return; }
+    const bar = 60 / s.bpm * beatInfo(s).beatsPerBar;
+    s.offset = Math.round((((player?.position() || 0) % bar) + bar) % bar * 1000) / 1000;
+    changed();
+  };
+  const nudge = d => { if (!s.bpm) return; s.offset = Math.round(((s.offset || 0) + d) * 1000) / 1000; changed(); };
+  q('#sEarlier').onclick = () => nudge(-0.01);
+  q('#sLater').onclick = () => nudge(0.01);
+  showSrc();
+}
+
+/* ---- sections ---- */
+function setupSections(s) {
+  s.sections = s.sections || [];
+  const draw = () => {
+    const ul = q('#sSecs'); if (!ul) return;
+    const list = s.sections.slice().sort((a, b) => a.start - b.start);
+    ul.innerHTML = list.length ? list.map(x => `<li data-id="${x.id}">
+        <b>${esc(x.name)}</b><span class="hint">${fmtTime(x.start)} – ${fmtTime(x.end)}</span>
+        <button data-a="loop">Loop it</button><button data-a="go">Play from here</button><button data-a="del" aria-label="Delete ${esc(x.name)}">✕</button></li>`).join('')
+      : '<li class="hint">No sections yet. Choose a loop, name it, and save it here.</li>';
+    if (wave) { wave.sections = s.sections; wave.draw(); }
+  };
+  q('#sSecs').onclick = e => {
+    const b = e.target.closest('button'); if (!b) return;
+    const x = s.sections.find(y => y.id === b.closest('li').dataset.id); if (!x) return;
+    if (b.dataset.a === 'loop') { setLoop(s, x.start, x.end, true); player.seek(x.start); if (!player.playing) player.play(x.start); }
+    if (b.dataset.a === 'go') { setLoop(s, player.loop.a, player.loop.b, false); player.seek(x.start); if (!player.playing) player.play(x.start); }
+    if (b.dataset.a === 'del') { s.sections = s.sections.filter(y => y !== x); touch(s); draw(); }
+  };
+  q('#sSecAdd').onsubmit = e => {
+    e.preventDefault();
+    const { a, b } = player?.loop || {};
+    if (!(b > a)) { q('#sSecName').placeholder = 'Choose a loop first (drag on the waveform)'; return; }
+    s.sections.push({ id: newId(), name: q('#sSecName').value.trim() || `Section ${s.sections.length + 1}`, start: a, end: b });
+    q('#sSecName').value = ''; touch(s); draw();
+  };
+  draw();
+}
+
+/* ---- animation: playhead and time ---- */
+function tick() {
+  cancelAnimationFrame(raf);
+  const step = () => {
+    raf = requestAnimationFrame(step);
+    if (!player || !wave) return;
+    const p = player.position();
+    wave.pos = p; wave.draw();
+    const t = q('#sPos'); if (t) t.textContent = fmtTime(p);
+  };
+  step();
+}
+
+/* ---------------------------------------------------------------------
+   ABOUT & JOURNAL
+   --------------------------------------------------------------------- */
+
+const spotifyId = url => (String(url || '').match(/(?:open\.spotify\.com\/(?:intl-[a-z-]+\/)?track\/|spotify:track:)([A-Za-z0-9]{22})/) || [])[1];
+
+function aboutTab(s) {
+  const body = q('#sBody');
+  const sid = spotifyId(s.spotify);
+  const qstr = encodeURIComponent(`${s.title} ${s.artist || ''}`.trim());
+  const sessions = store.data.sessions.filter(x => x.item === 'song:' + s.id).sort((a, b) => b.at - a.at);
+  body.innerHTML = `
+    <section>
+      <h2>Details</h2>
+      <div class="form details">
+        <div class="trow">
+          <label class="grow">Title <input data-k="title" value="${esc(s.title)}"></label>
+          <label class="grow">Artist <input data-k="artist" value="${esc(s.artist || '')}"></label>
+        </div>
+        <div class="trow">
+          <label class="grow">Album <input data-k="album" value="${esc(s.album || '')}"></label>
+          <label>Year <input data-k="year" inputmode="numeric" size="5" value="${esc(s.year || '')}"></label>
+          <label>Length <input data-k="lengthText" size="6" placeholder="3:45" value="${s.length ? fmtTime(s.length) : ''}"></label>
+        </div>
+        <p class="hint">${s.detailsSource ? `Details from <a href="${esc(s.detailsSource.url)}" target="_blank" rel="noopener">${esc(s.detailsSource.label)}</a>.` : 'Typed in by you.'}
+          ${s.bpm ? ` Tempo: ${s.bpm} BPM (${esc(s.bpmSource || 'entered')}).` : ''}</p>
+        <div class="trow"><button id="sLookup">Look up details (MusicBrainz)</button></div>
+        <div id="sResults"></div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Spotify</h2>
+      ${sid ? `<iframe class="spotify" src="https://open.spotify.com/embed/track/${sid}?utm_source=generator" width="100%" height="152" frameborder="0" allowfullscreen="" allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture" loading="lazy" title="Spotify player"></iframe>
+        <p class="hint">On a computer, logged in to Spotify Premium in this browser, this plays the whole song; on a phone Spotify only allows a preview here, so use the button.</p>` : ''}
+      <div class="trow">
+        ${sid ? `<a class="btnlink" href="https://open.spotify.com/track/${sid}" target="_blank" rel="noopener">Open in Spotify</a>` : ''}
+        <a class="btnlink" href="https://open.spotify.com/search/${qstr}" target="_blank" rel="noopener">Find on Spotify</a>
+      </div>
+      <label class="grow">Spotify link <input id="sSpotify" placeholder="Share → Copy song link, then paste it here" value="${esc(s.spotify || '')}"></label>
+    </section>
+
+    <section>
+      <h2>Links</h2>
+      <ul class="links" id="sLinks">${(s.links || []).map((l, i) => `<li><a href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.label)}</a> <button data-i="${i}" aria-label="Remove link">✕</button></li>`).join('') || '<li class="hint">Lessons, tabs, videos you find useful.</li>'}</ul>
+      <form class="trow" id="sLinkAdd">
+        <input id="sLinkLabel" placeholder="What it is (e.g. Drum cover by …)" aria-label="Link name">
+        <input id="sLinkUrl" type="url" placeholder="https://…" aria-label="Link address">
+        <button>Add link</button>
+      </form>
+      <p class="hint">Find more:
+        <a href="https://www.youtube.com/results?search_query=${qstr}+drum+cover" target="_blank" rel="noopener">drum covers</a> ·
+        <a href="https://www.youtube.com/results?search_query=${qstr}+drum+lesson" target="_blank" rel="noopener">drum lessons</a> ·
+        <a href="https://www.songsterr.com/?pattern=${qstr}" target="_blank" rel="noopener">tabs on Songsterr</a> ·
+        <a href="https://duckduckgo.com/?q=${qstr}+drum+sheet+music" target="_blank" rel="noopener">drum sheet music</a></p>
+    </section>
+
+    <section>
+      <h2>Sheet music and files</h2>
+      <div class="files" id="sFiles"></div>
+      <label class="filebtn">Add files (photos, PDFs …) <input type="file" id="sFileAdd" multiple hidden accept="image/*,application/pdf,.txt,.gp,.gp5,.gpx,.mid,.midi,.musicxml,.xml"></label>
+      <p class="hint">Kept on this device. The Scanner, later, will read drum notation from photos like these.</p>
+    </section>
+
+    <section>
+      <h2>Journal</h2>
+      <p class="hint">Each time you log practice on the Practice tab, it shows up here.</p>
+      <ul class="journal">${sessions.length ? sessions.map(x => `<li><span class="jday">${fmtDay(x.at)}</span>
+          <span class="jrate r${x.rating}">${RATINGS[x.rating - 1]}</span>
+          <span>${x.speed ? `${Math.round(x.speed * 100)}% speed` : ''}${x.bpm ? ` · ${x.shown} BPM` : ''}${x.minutes ? ` · ${x.minutes} min` : ''}</span>
+          ${x.note ? `<p>${esc(x.note)}</p>` : ''}</li>`).join('') : '<li class="hint">No practice logged yet.</li>'}</ul>
+      <label class="grow">Notes <textarea id="sNotes" rows="4" placeholder="Anything about this song: the hard parts, the feel, the sticking you settled on…">${esc(s.notes || '')}</textarea></label>
+    </section>
+
+    <section class="danger-zone">
+      <button id="sDelete" class="danger">Delete this song</button>
+    </section>`;
+
+  // Details: save as you type.
+  body.querySelectorAll('.details input[data-k]').forEach(inp => inp.onchange = () => {
+    const k = inp.dataset.k, v = inp.value.trim();
+    if (k === 'lengthText') { const m = v.match(/^(\d+):(\d{1,2})$/); s.length = m ? +m[1] * 60 + +m[2] : (+v || null); }
+    else s[k] = v;
+    if (k === 'title' || k === 'artist') { s.detailsSource = s.detailsSource ? { ...s.detailsSource, edited: true } : null; }
+    touch(s);
+    if (k === 'title') q('h1').textContent = s.title;
+  });
+  q('#sLookup').onclick = () => lookup(s);
+  q('#sSpotify').onchange = e => { s.spotify = e.target.value.trim(); touch(s); aboutTab(s); };
+  q('#sLinks').onclick = e => { const i = e.target.dataset.i; if (i !== undefined) { s.links.splice(+i, 1); touch(s); aboutTab(s); } };
+  q('#sLinkAdd').onsubmit = e => {
+    e.preventDefault();
+    const url = q('#sLinkUrl').value.trim(); if (!/^https?:\/\//.test(url)) { q('#sLinkUrl').focus(); return; }
+    s.links = s.links || []; s.links.push({ label: q('#sLinkLabel').value.trim() || url, url }); touch(s); aboutTab(s);
+  };
+  q('#sNotes').oninput = e => { s.notes = e.target.value; touch(s); };
+  q('#sFileAdd').onchange = async e => {
+    s.files = s.files || [];
+    for (const f of e.target.files) {
+      const id = newId();
+      await media.put(`${s.id}:file:${id}`, f);
+      s.files.push({ id, name: f.name, type: f.type, size: f.size, added: Date.now() });
+    }
+    touch(s); drawFiles(s);
+  };
+  q('#sDelete').onclick = async e => {
+    const b = e.target;
+    if (b.dataset.armed !== '1') { b.dataset.armed = '1'; b.textContent = 'Tap again to delete the song, its audio and files (your practice log stays)'; return; }
+    await media.delPrefix(`${s.id}:`);
+    store.data.songs = songs().filter(x => x !== s); save();
+    location.hash = '#songs';
+  };
+  drawFiles(s);
+}
+
+async function drawFiles(s) {
+  const box = q('#sFiles'); if (!box) return;
+  freeUrls();
+  const items = [];
+  for (const f of s.files || []) {
+    const blob = await media.get(`${s.id}:file:${f.id}`);
+    if (!blob) continue;
+    const url = URL.createObjectURL(blob); urls.push(url);
+    items.push(`<figure data-id="${f.id}">
+      <a href="${url}" target="_blank" rel="noopener" download="${f.type.startsWith('image/') || f.type === 'application/pdf' ? '' : esc(f.name)}">
+        ${f.type.startsWith('image/') ? `<img src="${url}" alt="${esc(f.name)}">` : `<span class="fileicon">${esc((f.name.split('.').pop() || 'file').toUpperCase())}</span>`}</a>
+      <figcaption>${esc(f.name)} <button data-del="${f.id}" aria-label="Remove ${esc(f.name)}">✕</button></figcaption></figure>`);
+  }
+  if (!q('#sFiles')) return;
+  box.innerHTML = items.join('') || '<p class="hint">Nothing yet.</p>';
+  box.onclick = async e => {
+    const id = e.target.dataset.del; if (!id) return;
+    await media.del(`${s.id}:file:${id}`);
+    s.files = s.files.filter(f => f.id !== id); touch(s); drawFiles(s);
+  };
+}
+
+async function lookup(s) {
+  const out = q('#sResults');
+  out.innerHTML = '<p class="hint">Asking MusicBrainz…</p>';
+  try {
+    const rs = await searchRecording(s.title, s.artist);
+    if (!q('#sResults')) return;
+    out.innerHTML = rs.length ? `<p class="hint">Pick the right one:</p><ul class="results">${rs.map((r, i) => `<li><button data-i="${i}">
+        <b>${esc(r.title)}</b> · ${esc(r.artist)}<br><span class="hint">${esc(r.album || 'single')} ${r.year ? `(${r.year})` : ''} ${r.length ? `· ${fmtTime(r.length)}` : ''}</span></button></li>`).join('')}</ul>`
+      : '<p class="hint">Nothing found. Check the spelling of the title and artist.</p>';
+    out.onclick = e => {
+      const b = e.target.closest('button[data-i]'); if (!b) return;
+      const r = rs[+b.dataset.i];
+      Object.assign(s, { title: r.title, artist: r.artist, album: r.album, year: r.year, length: r.length || s.length,
+        detailsSource: { label: 'MusicBrainz', url: r.url } });
+      touch(s); openSong(s, 'about');
+    };
+  } catch (err) { out.innerHTML = `<p class="warn">${esc(err.message)}</p>`; }
+}

@@ -31,6 +31,17 @@ offline once it has been opened once.
 - **Rhythm Lab**: polyrhythms (3:2, 4:3, 5:4, 7:4 … or any pair from 2 to
   9) as two click layers with their own sounds, a circle that shows where
   you are in the cycle, and a counting grid.
+- **Songs**: your song library. Each song has details (looked up on
+  MusicBrainz, with the source linked), status, Spotify (full playback on
+  a computer when logged in to Premium; "Open in Spotify" on the phone),
+  links and "find more" searches, sheet music and other files, notes and
+  a journal of your practice sessions.
+- **Stem lab** (a song's Practice tab): add the song's audio file and play
+  along with a waveform, speed 50–125 % without pitch change, loops that
+  snap to beats, named sections, and a click locked to the song (BPM by
+  typing, tapping or detecting it from the audio). Split the song into
+  drums, bass, vocals and other with Demucs, right in the browser, then
+  mute, solo or go drumless, and save stems or your mix as WAV files.
 - **Practice log**: rate each session (Rough → Effortless). A chart shows
   your best clean tempo over time for each rudiment.
 - **Backup**: save everything as one file and load it on another device.
@@ -78,6 +89,13 @@ Then open http://localhost:8000 in Firefox. (On Windows the Python command is `p
 command: it serves the folder you're in over the web.)
 
 See DECISIONS.md for why things are built the way they are.
+
+## Third-party code
+
+- VexFlow (notation), ONNX Runtime Web and demucs-web (stem separation),
+  Signalsmith Stretch (speed without pitch change): all MIT licensed, in
+  `vendor/` with their licences. The Demucs model (~181 MB, MIT) is
+  downloaded from Hugging Face the first time you split a song.
 
 ## Hosting and updates
 

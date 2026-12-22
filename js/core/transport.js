@@ -67,8 +67,11 @@ export class Transport extends EventTarget {
 
   toggle() { this.running ? this.stop() : this.start(); }
 
-  setBpm(bpm) {
-    bpm = Math.round(Math.min(400, Math.max(20, bpm)));
+  /** exact: keep decimals (a song at 141.7 BPM played at 85% speed needs
+      the click at exactly 120.445, or it drifts away from the music). */
+  setBpm(bpm, exact = false) {
+    bpm = Math.min(400, Math.max(20, bpm));
+    if (!exact) bpm = Math.round(bpm);
     if (bpm === this.bpm) return;
     if (this.running) {            // re-anchor so the beat position stays continuous
       const now = audio.now;
@@ -78,6 +81,19 @@ export class Transport extends EventTarget {
     this.bpm = bpm;
     this.dispatchEvent(new Event('tempo'));
   }
+
+  /** Line the beat grid up with something else that's playing (a song):
+      "at audio time `time`, we're at beat `beat`". Notes already
+      scheduled stay; new ones follow the new grid. */
+  align(time, beat) {
+    this.anchorTime = time; this.anchorBeat = beat;
+    this.scheduledTo = this.beatAt(audio.now);   // schedule from now on, on the new grid
+  }
+
+  /** Renumber the beats without moving them in time (a song loop jumped
+      back a whole number of beats: the clicks stay put, only "which beat
+      of the bar" changes). */
+  relabel(delta) { this.anchorBeat -= delta; this.scheduledTo -= delta; }
 
   tick() {
     const until = this.beatAt(audio.now + this.lookahead);

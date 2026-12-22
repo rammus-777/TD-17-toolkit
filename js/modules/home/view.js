@@ -7,9 +7,7 @@ import { store, esc, fmtDay } from '../../core/storage.js';
 import { RUDIMENTS } from '../rudiments/data.js';
 
 const COMING = [
-  ['Kit connection', 'Your TD-17 over USB: hit-by-hit timing feedback'],
-  ['Song library', 'Songs in progress, journal, BPM lookup, Play in Spotify'],
-  ['Stem lab', 'Split songs into parts, drumless play-along, slow down'],
+  ['Kit connection', 'Your TD-17 over USB or Bluetooth: hit-by-hit timing feedback, grooves through its own kits'],
   ['Scanner', 'Photos of your books into playable exercises']
 ];
 
@@ -35,6 +33,7 @@ export default {
             <a class="mod" href="#rudiments"><b>Rudiments</b><span>All 40 PAS rudiments and 52 hybrids: notation, playback, speed trainer</span></a>
             <a class="mod" href="#techniques"><b>Techniques</b><span>Blast beats, double bass and your own techniques, with speed ladders</span></a>
             <a class="mod" href="#rhythm"><b>Rhythm Lab</b><span>Polyrhythms: two layers, a circle to watch and a grid to count</span></a>
+            <a class="mod" href="#songs"><b>Songs</b><span>Your song library with journal and Spotify, plus the Stem lab: split songs, play drumless, slow down, loop</span></a>
             <a class="mod" href="#log"><b>Practice log</b><span>Sessions, ratings and your best clean tempo over time</span></a>
             <a class="mod" href="#data"><b>Backup</b><span>Save or load your data to move it between devices</span></a>
           </div>

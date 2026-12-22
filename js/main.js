@@ -21,10 +21,11 @@ import home from './modules/home/view.js';
 import rudiments from './modules/rudiments/view.js';
 import techniques from './modules/techniques/view.js';
 import rhythm from './modules/rhythm/view.js';
+import songs from './modules/songs/view.js';
 import log from './modules/log/view.js';
 import data from './modules/data/view.js';
 
-const MODULES = { home, rudiments, techniques, rhythm, log, data };
+const MODULES = { home, rudiments, techniques, rhythm, songs, log, data };
 
 load();
 const transport = new Transport();
@@ -37,17 +38,23 @@ const app = {
 
 mountBar(document.getElementById('bar'), app);
 
-/* ---- simple router: #rudiments → the rudiments module ---- */
+// Handy for poking around in the browser's developer console
+// (e.g. toolkit.transport.bpm). Nothing depends on it.
+window.toolkit = app;
+
+/* ---- simple router: #rudiments → the rudiments module ----
+   Anything after a slash is passed on: #songs/abc123 opens the Songs
+   module at song abc123. */
 const view = document.getElementById('view');
 let current = null;
 function route() {
-  const id = (location.hash.slice(1) || 'home');
+  const [id, ...rest] = (location.hash.slice(1) || 'home').split('/');
   const mod = MODULES[id] || home;
-  if (current === mod) return;
+  if (current === mod) { mod.route?.(rest); return; }
   current?.unmount();
   current = mod;
   view.innerHTML = '';
-  mod.mount(view, app);
+  mod.mount(view, app, rest);
   document.querySelectorAll('#nav a').forEach(a => a.setAttribute('aria-current', String(a.getAttribute('href') === '#' + mod.id)));
   document.title = mod.id === 'home' ? "Drummer's Toolkit" : `${mod.title} · Drummer's Toolkit`;
   scrollTo(0, 0);
@@ -55,10 +62,12 @@ function route() {
 addEventListener('hashchange', route);
 route();
 
-/* Space bar starts/stops the metronome from anywhere (unless you're typing). */
+/* Space bar starts/stops the metronome from anywhere (unless you're typing),
+   or the song, on a song's Practice tab. */
 addEventListener('keydown', e => {
   if (e.code !== 'Space' || /INPUT|TEXTAREA|SELECT|BUTTON/.test(e.target.tagName)) return;
   e.preventDefault();
+  if (app.onSpace?.()) return;      // a screen can take it over (the song player does)
   transport.toggle();
 });
 

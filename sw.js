@@ -18,14 +18,17 @@
    ===================================================================== */
 
 // BEGIN FILES (written by tools/update_sw.py, don't edit by hand)
-const VERSION = '4b4f8962e3da';
+const VERSION = 'c1dc12a67c4d';
 const FILES = [
   "./",
   "index.html",
   "manifest.webmanifest",
   "css/app.css",
   "js/core/audio.js",
+  "js/core/audiofile.js",
+  "js/core/bpm.js",
   "js/core/kit.js",
+  "js/core/media.js",
   "js/core/metronome.js",
   "js/core/notation.js",
   "js/core/poly.js",
@@ -41,6 +44,12 @@ const FILES = [
   "js/modules/rudiments/data.js",
   "js/modules/rudiments/hybrids.js",
   "js/modules/rudiments/view.js",
+  "js/modules/songs/lookup.js",
+  "js/modules/songs/player.js",
+  "js/modules/songs/separate.js",
+  "js/modules/songs/separate.worker.js",
+  "js/modules/songs/view.js",
+  "js/modules/songs/wave.js",
   "js/modules/techniques/data.js",
   "js/modules/techniques/feet.js",
   "js/modules/techniques/view.js",
@@ -48,6 +57,11 @@ const FILES = [
   "icons/icon-512.png",
   "icons/icon-maskable-512.png",
   "icons/icon.svg",
+  "vendor/demucs-web/constants.js",
+  "vendor/demucs-web/fft.js",
+  "vendor/demucs-web/index.js",
+  "vendor/demucs-web/processor.js",
+  "vendor/signalsmith/SignalsmithStretch.mjs",
   "vendor/vexflow-bravura.js"
 ];
 // END FILES

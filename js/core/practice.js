@@ -74,7 +74,9 @@ export function bestClean(item) {
   return { count: mine.length, clean };
 }
 
-/** Render the log panel into `el`. getItem() returns { item, name, meter }. */
+/** Render the log panel into `el`. getItem() returns { item, name, meter },
+    plus optionally `hint` (text to show instead of the tempo line) and
+    `extra` (more fields to save with the session, e.g. a song's speed). */
 export function logPanel(el, app, getItem, onSaved) {
   el.innerHTML = `
     <h2>Log this practice</h2>
@@ -96,16 +98,16 @@ export function logPanel(el, app, getItem, onSaved) {
     el.querySelectorAll('.rating button').forEach(x => x.setAttribute('aria-checked', String(x === b)));
   };
   const hint = () => {
-    const { meter } = getItem();
-    q('.lp-hint').textContent = `At ${unitFor(meter).sym} = ${toDisplay(app.transport.bpm, meter)}. How clean was it?`;
+    const { meter, hint: h } = getItem();
+    q('.lp-hint').textContent = h || `At ${unitFor(meter).sym} = ${toDisplay(app.transport.bpm, meter)}. How clean was it?`;
   };
   app.transport.addEventListener('tempo', hint);
   q('.lp-save').onclick = () => {
     if (!rating) { q('.lp-saved').textContent = 'Pick how clean it was first.'; return; }
-    const { item, name, meter } = getItem();
+    const { item, name, meter, extra } = getItem();
     const shown = toDisplay(app.transport.bpm, meter);
     store.addSession({ item, name, bpm: app.transport.bpm, shown, unit: unitFor(meter).sym, rating,
-      minutes: +q('.lp-min').value || 0, note: q('.lp-note').value.trim() });
+      minutes: +q('.lp-min').value || 0, note: q('.lp-note').value.trim(), ...(extra || {}) });
     q('.lp-saved').textContent = `Saved: ${name} at ${unitFor(meter).sym} = ${shown}, ${RATINGS[rating - 1].toLowerCase()}.`;
     q('.lp-note').value = ''; rating = 0;
     el.querySelectorAll('.rating button').forEach(x => x.setAttribute('aria-checked', 'false'));
