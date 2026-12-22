@@ -26,7 +26,8 @@
 const N = 1024, HOP = 512;                 // slice size and spacing (samples)
 
 // A plain radix-2 FFT, in place. re/im are Float32Arrays of length N.
-function fft(re, im) {
+// (Also used by the drum transcriber.)
+export function fft(re, im) {
   const n = re.length;
   for (let i = 1, j = 0; i < n; i++) {               // bit-reversal reordering
     let bit = n >> 1;

@@ -80,11 +80,15 @@ export const audio = {
 
 // A gain "envelope": jump to `peak` at time t, then fade out over `decay`
 // seconds. Exponential fades sound natural, but can't reach exactly 0.
+// Where drum sounds go: normally the kit bus (Kit volume). playHit() can
+// point them at a per-hit gain instead, to choke a cymbal at a set time.
+const outBus = () => audio.voiceDest || audio.kitBus;
+
 function envelope(t, peak, decay, dest) {
   const g = audio.ctx.createGain();
   g.gain.setValueAtTime(Math.max(peak, 0.0002), t);
   g.gain.exponentialRampToValueAtTime(0.0001, t + decay);
-  g.connect(dest || audio.kitBus);
+  g.connect(dest || outBus());
   return g;
 }
 
@@ -172,7 +176,7 @@ function room() {
 // Send a sound both straight out and into the room.
 function roomBus() {
   const g = audio.ctx.createGain();
-  g.connect(audio.kitBus); g.connect(room());
+  g.connect(outBus()); g.connect(room());
   return g;
 }
 
@@ -232,7 +236,7 @@ export const voices = {
     env.gain.exponentialRampToValueAtTime(peak * 0.55, t + 0.06);
     env.gain.linearRampToValueAtTime(peak * 0.38, t + len * 0.85);
     env.gain.linearRampToValueAtTime(0.0001, t + len);
-    src.connect(hp).connect(lp).connect(wob).connect(env).connect(audio.kitBus);
+    src.connect(hp).connect(lp).connect(wob).connect(env).connect(outBus());
     src.start(t, src.loopStart); src.stop(t + len + 0.02);
     lfo.start(t); lfo.stop(t + len + 0.02);
   },
@@ -252,7 +256,7 @@ export const voices = {
     g.gain.setValueAtTime(0.0001, t);
     g.gain.linearRampToValueAtTime(v * 0.35, t + 0.05);
     g.gain.exponentialRampToValueAtTime(0.0001, t + 0.18);
-    src.connect(f).connect(g).connect(audio.kitBus);
+    src.connect(f).connect(g).connect(outBus());
     src.start(t); src.stop(t + 0.2);
   },
   bd(t, v) { tone(t, 'sine', 150, 46, v * 1.3, 0.32); },          // bass drum
@@ -271,20 +275,20 @@ export const voices = {
      a rumble), a high, cracking snare, and a china for blasting.
      All built from noise and oscillators, like the standard kit. */
   bdMetal(t, v) {
-    const bus = drive(audio.kitBus, 2.2);
+    const bus = drive(outBus(), 2.2);
     noiseHit(t, 'bandpass', 3800, v * 1.4, 0.014, bus);      // beater click
     tone(t, 'square', 1400, 700, v * 0.10, 0.012, bus);      // the "tick" of a trigger
     tone(t, 'sine', 125, 52, v * 1.15, 0.13, bus);           // body: quick pitch drop, short tail
   },
   snMetal(t, v) {
-    const bus = drive(audio.kitBus, 1.8);
+    const bus = drive(outBus(), 1.8);
     tone(t, 'triangle', 340, 240, v * 0.55, 0.07, bus);      // high-tuned shell crack
     tone(t, 'sine', 190, 170, v * 0.30, 0.09, bus);          // a little body
     noiseHit(t, 'bandpass', 4200, v * 0.95, 0.06 + v * 0.1, bus);   // bright wires
     noiseHit(t, 'highpass', 7500, v * 0.35, 0.03, bus);      // stick attack
   },
   china(t, v) {                                              // trashy, short-ish
-    const bus = drive(audio.kitBus, 3);
+    const bus = drive(outBus(), 3);
     partials(t, 'square', [431, 557, 682, 873, 1093, 1291], { type: 'bandpass', freq: 3600, q: 0.9 }, v * 0.42, 0.22 + v * 0.25, bus);
     noiseHit(t, 'bandpass', 5200, v * 0.30, 0.18 + v * 0.2, bus);
   },
@@ -332,7 +336,24 @@ export const voices = {
     noiseHit(t, 'highpass', 1800, v * 0.65, 0.10 + v * 0.12);
   },
   hh808(t, v) { metal808(t, v * 0.75, 0.05); },
+  hhOpen808(t, v) { metal808(t, v * 0.75, 0.45); },
   cy808(t, v) { metal808(t, v * 0.9, 0.9); },
+  /* ----- MORE KIT PIECES (for transcriptions): toms, open hi-hat,
+     ride bell, side stick, splash, china. One shared recipe each, with
+     a "style" per kit (see TOM_STYLE below and the KITS table in
+     kit.js), so every kit has every piece. ----- */
+  hhOpen(t, v) { metal(t, v * 0.45, 0.4, 6500); noiseHit(t, 'highpass', 8000, v * 0.2, 0.35); },
+  hhOpenMetal(t, v) { metal(t, v * 0.42, 0.32, 7500); noiseHit(t, 'highpass', 9000, v * 0.22, 0.28); },
+  hhOpenRock(t, v) { metal(t, v * 0.42, 0.5, 6000); noiseHit(t, 'highpass', 7500, v * 0.22, 0.45, roomBus()); },
+  rideBell(t, v) { partials(t, 'sine', [990, 1520, 2380], { type: 'highpass', freq: 700 }, v * 0.42, 0.7); },
+  rideBellMetal(t, v) { partials(t, 'sine', [1050, 1660, 2510, 3330], { type: 'highpass', freq: 800 }, v * 0.48, 0.6); },
+  sideStick(t, v) { tone(t, 'triangle', 1750, 1100, v * 0.5, 0.04); noiseHit(t, 'bandpass', 2600, v * 0.35, 0.03); },
+  splash(t, v) { metal(t, v * 0.4, 0.45, 6000); noiseHit(t, 'highpass', 6500, v * 0.28, 0.35); },
+  chinaRock(t, v) {
+    partials(t, 'square', [380, 503, 655, 821, 1040], { type: 'bandpass', freq: 3000, q: 0.8 }, v * 0.35, 0.3 + v * 0.3, roomBus());
+    noiseHit(t, 'bandpass', 4500, v * 0.25, 0.3 + v * 0.2);
+  },
+
   cb(t, v) {                                                         // cowbell
     const f = audio.ctx.createBiquadFilter();
     f.type = 'bandpass'; f.frequency.value = 800; f.Q.value = 2.5;
@@ -418,3 +439,41 @@ export const CLICKS = {
     noiseHit(t, 'bandpass', 3200 * p, 0.55 * v, 0.025, bus());
   } }
 };
+
+/* ---------- toms for every kit ----------
+   A tom is a pitched drum: a sine that drops a little in pitch as the
+   head settles, plus a short noise "attack". Each kit tunes and shapes
+   them its own way; the voices are made here as tomMetalHigh,
+   tom808Floor and so on (KITS in kit.js picks them). */
+const TOM_PITCH = { High: 210, Mid: 160, Floor: 105 };
+const TOM_STYLE = {
+  Basic: { tune: 1,    drop: 0.75, decay: 0.32, attack: 0.35 },
+  Metal: { tune: 1.12, drop: 0.7,  decay: 0.26, attack: 0.55, drive: 1.8 },   // tight, clicky, cuts through
+  Rock:  { tune: 0.9,  drop: 0.8,  decay: 0.5,  attack: 0.3,  room: true },   // big and boomy
+  808:   { tune: 0.8,  drop: 0.85, decay: 0.7,  attack: 0 }                   // the machine's pure sine toms
+};
+for (const [style, st] of Object.entries(TOM_STYLE)) {
+  for (const [size, hz] of Object.entries(TOM_PITCH)) {
+    voices[`tom${style}${size}`] = (t, v) => {
+      const dest = st.drive ? drive(outBus(), st.drive) : st.room ? roomBus() : undefined;
+      const f = hz * st.tune, decay = st.decay * (size === 'Floor' ? 1.3 : 1);
+      tone(t, 'sine', f, f * st.drop, v * 0.95, decay, dest);
+      if (st.attack) noiseHit(t, 'bandpass', f * 6, v * st.attack, 0.03, dest);
+    };
+  }
+}
+
+/**
+ * Play one drum hit by voice name. `len` (seconds, optional) chokes it:
+ * the sound is faded out quickly at t + len, like grabbing a cymbal.
+ */
+export function playHit(name, t, v, len) {
+  const fn = voices[name] || voices.sn;
+  if (!len) { fn(t, v); return; }
+  const g = audio.ctx.createGain();
+  g.connect(audio.kitBus);
+  g.gain.setValueAtTime(1, t + len);
+  g.gain.linearRampToValueAtTime(0, t + len + 0.04);
+  audio.voiceDest = g;
+  try { fn(t, v); } finally { audio.voiceDest = null; }
+}

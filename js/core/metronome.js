@@ -20,7 +20,7 @@
    beat lights, and a "More" panel with meter, subdivision and volume.
    ===================================================================== */
 
-import { KITS, setKit } from './kit.js';
+import { KITS, KIT_ORDER, setKit } from './kit.js';
 import { audio, voices, CLICKS } from './audio.js';
 import { store } from './storage.js';
 
@@ -83,7 +83,7 @@ export function mountBar(el, app) {
       <label>Clicks <select id="mSub">${SUBS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></label>
       <label class="chk"><input type="checkbox" id="mAccent"> Accent beat 1</label>
       <label>Tempo <span class="rangeval"><b id="mRangeVal"></b> BPM</span> <input type="range" id="mRange" min="20" max="300" aria-describedby="mRangeVal"></label>
-      <label>Drum kit <select id="mKit">${Object.entries(KITS).map(([k, x]) => `<option value="${k}">${x.name}</option>`).join('')}</select></label>
+      <label>Drum kit <select id="mKit">${KIT_ORDER.map(k => [k, KITS[k]]).map(([k, x]) => `<option value="${k}">${x.name}</option>`).join('')}</select></label>
       <label>Kit volume <input type="range" id="mVol" min="0" max="100"></label>
       <label>Click volume <input type="range" id="mClickVol" min="0" max="100"></label>
     </div>

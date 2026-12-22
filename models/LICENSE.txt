@@ -1,0 +1,24 @@
+Drum transcription model files (adtof-cnn.onnx, adtof-rnn.onnx)
+================================================================
+
+ADTOF: automatic drum transcription, by Mickaël Zehren, Marco Alunno and
+Paolo Bientinesi.
+  - "ADTOF: A large dataset of non-synthetic music for automatic drum
+    transcription", ISMIR 2021, pp. 818-824.
+  - "High-Quality and Reproducible Automatic Drum Transcription from
+    Crowdsourced Data", Signals 2023, 4, 768-787.
+    https://doi.org/10.3390/signals4040042
+  https://github.com/MZehren/ADTOF
+
+Weights as ported to PyTorch by Xavier Riley:
+  https://github.com/xavriley/ADTOF-pytorch
+
+Converted to ONNX for the browser by tools/build_adtof_onnx.py (no
+changes to the weights; checked to reproduce ADTOF-pytorch's own test
+transcription note for note).
+
+Licence: Creative Commons Attribution-NonCommercial-ShareAlike 4.0
+International (CC BY-NC-SA 4.0), https://creativecommons.org/licenses/by-nc-sa/4.0/
+In short: credit the authors, don't use it commercially, and share any
+changes to these files under the same licence. The Drummer's Toolkit is a
+personal, non-commercial project.

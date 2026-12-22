@@ -43,6 +43,13 @@ offline once it has been opened once.
   typing, tapping or detecting it from the audio). Split the song into
   drums, bass, vocals and other with Demucs, right in the browser, then
   mute, solo or go drumless, and save stems or your mix as WAV files.
+- **Drum transcription** (on a song's Practice tab): writes out the drum
+  part from the Drums stem (or the whole song) as notation snapped to the
+  song's beats, plays it along with the song in your kit, and exports
+  MIDI. **Editing mode** fixes it: select notes one by one, by dragging,
+  or "every snare in the song/loop", then change them to any drum sound,
+  accent/ghost them, move them, set how long cymbals ring, change a
+  beat's feel (16ths, triplets, 16th triplets, 32nds), with undo.
 - **Practice log**: rate each session (Rough → Effortless). A chart shows
   your best clean tempo over time for each rudiment.
 - **Backup**: save everything as one file and load it on another device.
@@ -97,6 +104,9 @@ See DECISIONS.md for why things are built the way they are.
   Signalsmith Stretch (speed without pitch change): all MIT licensed, in
   `vendor/` with their licences. The Demucs model (~181 MB, MIT) is
   downloaded from Hugging Face the first time you split a song.
+- ADTOF drum transcription model (Zehren, Alunno & Bientinesi; PyTorch
+  port by X. Riley), CC BY-NC-SA 4.0 (non-commercial): `models/`, rebuilt
+  by `tools/build_adtof_onnx.py`.
 
 ## Hosting and updates
 

@@ -18,7 +18,7 @@
    ===================================================================== */
 
 import { TECHNIQUES, rungs } from './data.js';
-import { parseKit, INSTRUMENTS, LANE_ORDER, stepsPerBar, stepsPerPulse, KITS, setKit } from '../../core/kit.js';
+import { parseKit, INSTRUMENTS, LANE_ORDER, stepsPerBar, stepsPerPulse, KITS, KIT_ORDER, setKit } from '../../core/kit.js';
 import { renderPattern } from '../../core/render.js';
 import { store, esc, save } from '../../core/storage.js';
 import { toDisplay, fromDisplay, unitFor } from '../../core/metronome.js';
@@ -88,7 +88,7 @@ function open(id, variantId) {
         <button id="tSlower" aria-label="5 slower">−5</button><button id="tFaster" aria-label="5 faster">+5</button></div>
       <label class="chk"><input type="checkbox" id="tClick"> Click</label>
       <label class="chk"><input type="checkbox" id="tCountIn"> Count-in</label>
-      <label class="kitpick">Sounds <select id="tKit">${Object.entries(KITS).map(([k, x]) => `<option value="${k}" ${k === kitOf() ? 'selected' : ''}>${x.name}</option>`).join('')}</select></label>
+      <label class="kitpick">Sounds <select id="tKit">${KIT_ORDER.map(k => [k, KITS[k]]).map(([k, x]) => `<option value="${k}" ${k === kitOf() ? 'selected' : ''}>${x.name}</option>`).join('')}</select></label>
     </div>
     ${variant.foot ? `<section class="feet"><h2>Foot position</h2>
       <div class="footgrid"><div id="tFoot" class="footbox"></div>

@@ -3,6 +3,55 @@
 Plain-language reasons behind the Toolkit's design, newest first.
 When something changes, add an entry rather than editing an old one.
 
+## December 2026: Drum transcription and Editing mode
+
+**ADTOF, converted ourselves.** ADTOF is the state of the art for open
+drum transcription (five classes: kick, snare, toms, hi-hat, cymbals).
+Its PyTorch port's weights are read directly (no PyTorch needed) and
+written out as ONNX by `tools/build_adtof_onnx.py`, with a plain numpy
+copy of the network to check against. Two subtleties, both checked
+against the port's own test transcription (136/136 notes): its pooling
+pads with zeros (ONNX Runtime's optimiser would quietly turn a Pad+MaxPool
+into −∞ padding, so the edge columns are handled with a Max instead), and
+its spectrogram uses a symmetric Hann window and centred frames.
+
+**Two model files.** The convolution layers only see a few 10 ms frames
+around each moment, so they run on 10-second pieces (exactly the same
+result, much less memory on a phone). The bidirectional GRU layers need the
+whole song at once; running the whole model in pieces changed the
+transcription (checked: 133/136), so it isn't done.
+
+**Snapped per beat, keeping where each hit was heard.** Each beat chooses
+16ths, triplets, 16th triplets or 32nds by best fit with a small bias to
+the simpler ones. Every note keeps its heard position, so changing a
+beat's feel re-snaps it properly, and a later change of the song's BPM or
+beat 1 re-snaps the whole transcription. Loudness relative to each sound's
+median gives accents and ghost notes; tom hits are split into high, mid
+and floor by their strongest low band.
+
+**Durations.** For drums, written length is the gap to the next hit, so
+"wrong durations" are really misplaced notes or a wrong feel: fixed by
+moving notes and changing feels. Cymbals (and the open hi-hat) are the
+exception: they can be choked, so they get a "ring" length (drag the end
+of the line in the grid, or pick it), which playback obeys and the
+notation marks as "choke"; not set = let it ring.
+
+**Editing mode is a grid, the notation stays the view.** A drum-machine
+style grid (rows = sounds, columns = steps, each beat split by its feel)
+is the quickest way to select, add and move hits on a phone or computer.
+Selection by tap, by dragging a box, by tapping notes in the notation,
+or "all of one sound" in the song / loop / visible bars covers the "it
+mislabelled this hit throughout the song" case in one step. "Change to"
+lists every sound, and they play in the current kit, so new sounds were
+added to all four kits (three toms, open/pedal hi-hat, ride bell, side
+stick, splash, china). Every edit is undoable (100 steps).
+
+**Plays on the shared clock** (`scorelayer.js`), so it follows the song at
+any speed and through loops; cymbal chokes are per-hit gain cut-offs.
+
+**MIDI**: type 0, General MIDI drum notes matching the TD-17's default note
+map, tempo and time signature included, time 0 = start of the recording.
+
 ## December 2026: Song details from Spotify, BPM in the details
 
 **MusicBrainz turns many browser lookups away** (503: about one request

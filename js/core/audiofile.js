@@ -58,3 +58,20 @@ export const fmtTime = sec => {
   const m = Math.floor(sec / 60), s = Math.floor(sec % 60);
   return `${m}:${String(s).padStart(2, '0')}`;
 };
+
+/** A CSS colour variable (e.g. "--panel", which may be light-dark(…)) as a
+    plain colour a <canvas> understands, for the current theme. */
+const colorCache = new Map();
+export function cssColor(el, name, fallback) {
+  // Cached for a second: canvases redraw every frame while playing.
+  const hit = colorCache.get(name);
+  if (hit && performance.now() - hit.at < 1000) return hit.c;
+  const probe = document.createElement('span');
+  probe.style.color = `var(${name}, ${fallback})`;
+  probe.style.display = 'none';
+  el.append(probe);
+  const c = getComputedStyle(probe).color;
+  probe.remove();
+  colorCache.set(name, { c: c || fallback, at: performance.now() });
+  return c || fallback;
+}

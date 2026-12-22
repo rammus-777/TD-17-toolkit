@@ -12,7 +12,7 @@
    keep the loudest value of each little block of 441 samples (10 ms).
    ===================================================================== */
 
-import { RATE } from '../../core/audiofile.js';
+import { RATE, cssColor } from '../../core/audiofile.js';
 const BLOCK = 441;
 
 /** [Float32Array …] → Float32Array of peak levels per 10 ms. */
@@ -88,8 +88,7 @@ export class Wave {
     if (!this.peaks) return;
     const [a, b] = this._window(), span = b - a || 1;
     const X = sec => (sec - a) / span * w;
-    const css = getComputedStyle(c);
-    const ink = css.getPropertyValue('--wave') || '#888', red = css.getPropertyValue('--red') || '#d4202a';
+    const ink = cssColor(c, '--wave', '#888'), red = cssColor(c, '--red', '#d4202a');
     const top = 16, mid = top + (h - top) / 2, amp = (h - top) / 2 - 2;
 
     // Loop region (or the one being dragged).
@@ -112,7 +111,7 @@ export class Wave {
       }
     }
     // The waveform: one bar per pixel, the loudest block under it.
-    g.fillStyle = ink.trim() || '#888';
+    g.fillStyle = ink;
     const per = span * (RATE / BLOCK) / w;
     for (let x = 0; x < w; x++) {
       const i0 = Math.floor((a * RATE / BLOCK) + x * per), i1 = Math.max(i0 + 1, Math.floor((a * RATE / BLOCK) + (x + 1) * per));
@@ -130,7 +129,7 @@ export class Wave {
       g.fillText(s.name, x + 3, 2);
     }
     // Playhead.
-    g.fillStyle = red.trim() || '#d4202a';
+    g.fillStyle = red;
     g.fillRect(Math.round(X(this.pos)) - 1, 0, 2, h);
   }
 

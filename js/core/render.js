@@ -29,7 +29,14 @@ function beamGroup(meter) {
   return 1;
 }
 
-export function renderPattern(container, pattern, meter) {
+/**
+ * opts (all optional):
+ *   repeat   false = no repeat signs (a transcription isn't a loop)
+ *   firstBar the bar number of the first bar, shown above each line
+ *   perLine  bars per line (default: as many as fit, min 300 px each)
+ */
+export function renderPattern(container, pattern, meter, opts = {}) {
+  const repeat = opts.repeat !== false;
   const Flow = VF();
   container.innerHTML = '';
   if (!Flow) { container.textContent = 'Notation library didn\'t load.'; return []; }
@@ -40,7 +47,7 @@ export function renderPattern(container, pattern, meter) {
   const width = Math.max(300, container.clientWidth || 600);
 
   // Lay out bars: all on one line when there's room, otherwise one per line.
-  const perLine = width >= 300 * bars + 60 ? bars : 1;
+  const perLine = opts.perLine || (width >= 300 * bars + 60 ? bars : Math.max(1, Math.floor((width - 60) / 300)));
   const lineH = 175, top = 38;
   const lines = Math.ceil(bars / perLine);
   const renderer = new Flow.Renderer(container, Flow.Renderer.Backends.SVG);
@@ -58,8 +65,9 @@ export function renderPattern(container, pattern, meter) {
     const stave = new Flow.Stave(x, top + line * lineH, w);
     if (first) stave.addClef('percussion');
     if (b === 0) stave.addTimeSignature(meter.join('/'));
-    if (b === 0) stave.setBegBarType(Flow.Barline.type.REPEAT_BEGIN);
-    if (b === bars - 1) stave.setEndBarType(Flow.Barline.type.REPEAT_END);
+    if (repeat && b === 0) stave.setBegBarType(Flow.Barline.type.REPEAT_BEGIN);
+    if (repeat && b === bars - 1) stave.setEndBarType(Flow.Barline.type.REPEAT_END);
+    if (opts.firstBar != null && first) stave.setMeasure(opts.firstBar + b);
     stave.setContext(ctx).draw();
 
     const inBar = notes.filter(n => n.beat >= b * barLen - 1e-6 && n.beat < (b + 1) * barLen - 1e-6);
@@ -119,6 +127,12 @@ function makeNote(Flow, n) {
     note.addModifier(group, 0);
   }
   if (n.accent) note.addModifier(new Flow.Articulation('a>').setPosition(Flow.Modifier.Position.ABOVE), 0);
+  // Transcriptions: ghost notes in brackets, "o" over an open hi-hat, and
+  // "choke" over a cymbal that's stopped rather than left to ring.
+  if (n.ghost) Flow.Parenthesis.buildAndAttach([note]);
+  const above = t => new Flow.Annotation(t).setVerticalJustification(Flow.Annotation.VerticalJustify.TOP).setFont('Arial', 10, 'normal');
+  if (n.open) note.addModifier(above('o'), 0);
+  if (n.choke) note.addModifier(above('choke'), 0);
   if (n.diddle) note.addModifier(new Flow.Tremolo(1), 0);
   if (n.buzz) note.addModifier(new Flow.Tremolo(3), 0);
 

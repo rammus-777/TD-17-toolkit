@@ -27,6 +27,7 @@ import { Wave, peaksOf } from './wave.js';
 import { separate, modelReady, hasWebGPU, STEMS, STEM_NAMES, MODEL_MB, MODEL_URL } from './separate.js';
 import { searchRecording } from './lookup.js';
 import * as spotify from './spotify.js';
+import { DrumPanel } from './drumedit.js';
 
 export const STATUS = [
   ['wishlist', 'Want to learn'], ['learning', 'Learning'], ['practicing', 'Practicing'],
@@ -42,6 +43,7 @@ let job = null;        // a running stem separation
 let solo = null;       // name of the soloed stem, if any
 let urls = [];         // object URLs to release when leaving a page
 let bound = null;      // the player event handlers this page added (removed before re-adding)
+let drums = null;      // the drum transcription panel (drumedit.js)
 
 const songs = () => store.data.songs;
 // The model's address. Normally the Hugging Face copy; can be pointed at
@@ -114,7 +116,7 @@ async function showList() {
           ${s.cover ? `<img src="${esc(s.cover)}" alt="" width="56" height="56" loading="lazy">` : ''}
           <span class="st st-${s.status}">${statusName(s.status)}</span>
           <b>${esc(s.title)}</b><span class="by">${esc(s.artist || '')}</span>
-          <span class="meta">${s.bpm ? `${s.bpm} BPM · ` : ''}${s.audio?.stems?.length ? 'Stems' : s.audio ? 'Audio' : 'No audio yet'}${lp ? ` · played ${fmtDay(lp)}` : ''}</span></a></li>`;
+          <span class="meta">${s.bpm ? `${s.bpm} BPM · ` : ''}${s.audio?.stems?.length ? 'Stems' : s.audio ? 'Audio' : 'No audio yet'}${s.drums ? ' · Drums written out' : ''}${lp ? ` · played ${fmtDay(lp)}` : ''}</span></a></li>`;
       }).join('')}</ul>` : `<p class="empty">${songs().length ? 'No songs match.' : 'No songs yet. Add the first one you\'re working on.'}</p>`}
       <p class="hint" id="sUsage"></p>
     </div>`;
@@ -150,6 +152,7 @@ function showListSoon() {
 // Tidy up the page's pieces (but keep the loaded song if staying on it).
 function clearPage() {
   cancelAnimationFrame(raf);
+  drums?.dispose(); drums = null;
   log?.dispose(); log = null;
   wave?.dispose(); wave = null;
   freeUrls();
@@ -256,6 +259,8 @@ async function practiceTab(s) {
 
     <section class="stems" id="sStems"></section>
 
+    <section class="drums" id="sDrums"></section>
+
     <section class="tempo">
       <h2>Tempo and beats</h2>
       <div class="trow">
@@ -312,6 +317,15 @@ async function practiceTab(s) {
       renderTracks(s);
       q('#sPlay').disabled = false; syncPlay(); tick();
     } else await loadAudio(s, key);
+    if (song === s && q('#sDrums')) {
+      drums = new DrumPanel(q('#sDrums'), { song: s, app, player, onChange: what => {
+        touch(s);
+        if (what === 'tempo') {         // the transcriber found the tempo: show it everywhere
+          q('#sBpm').value = s.bpm; q('#sBpmSrc').textContent = `${s.bpm} BPM, ${s.bpmSource}.`;
+          wave.beat = beatInfo(s); wave.draw(); showRate(s); showClickHint(s); showLoop(s);
+        }
+      } });
+    }
   } catch (err) {
     q('#sPlay').textContent = 'Can\'t play';
     q('#sStems').innerHTML = `<p class="warn">Couldn't load this song's audio: ${esc(err.message)}</p>`;
@@ -656,6 +670,7 @@ function setupTempo(s) {
     if (player) { player.beat = beatInfo(s); if (!s.bpm) player.click = false; }
     if (wave) { wave.beat = beatInfo(s); wave.draw(); }
     if (player?.playing) { player.pause(); player.play(); }
+    drums?.load();                       // re-snaps the transcription to the new beat grid
     if (q('#sClick')) { q('#sClick').checked = player?.click; showClickHint(s); showRate(s); showLoop(s); }
   };
   const setBpm = (v, src) => {

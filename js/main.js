@@ -17,6 +17,7 @@ import { Transport } from './core/transport.js';
 import { ClickLayer, mountBar } from './core/metronome.js';
 import { PatternLayer } from './core/notation.js';
 import { PolyLayer } from './core/poly.js';
+import { ScoreLayer } from './modules/songs/scorelayer.js';
 import home from './modules/home/view.js';
 import rudiments from './modules/rudiments/view.js';
 import techniques from './modules/techniques/view.js';
@@ -34,7 +35,8 @@ const app = {
   transport,
   click: transport.add(new ClickLayer()),
   pattern: transport.add(new PatternLayer()),
-  poly: transport.add(new PolyLayer())
+  poly: transport.add(new PolyLayer()),
+  score: transport.add(new ScoreLayer())     // a song's drum transcription (songs/scorelayer.js)
 };
 
 mountBar(document.getElementById('bar'), app);

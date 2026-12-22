@@ -44,6 +44,7 @@ export class SongPlayer extends EventTarget {
     this.loop = { on: false, a: 0, b: 0 };
     this.beat = null;                         // { bpm, offset, beatsPerBar, meter } when the song's tempo is known
     this.click = false; this.countIn = false;
+    this.wantClock = false;                   // something else follows the song's beats (a transcription playing along)
     this.startedClock = false;
     this.nextWrap = Infinity;
     this._busy = false;
@@ -104,7 +105,7 @@ export class SongPlayer extends EventTarget {
     if (this.loop.on && (from < this.loop.a || from >= this.loop.b)) from = this.loop.a;
     // Use the shared clock when there's a click or count-in to play, or
     // when the metronome is already running (so it lines up with the song).
-    const useClock = !!this.beat && (this.click || this.countIn || this.app.transport.running);
+    const useClock = !!this.beat && (this.click || this.countIn || this.wantClock || this.app.transport.running);
     const countSec = useClock && this.countIn ? this.beat.beatsPerBar * 60 / (this.beat.bpm * this.rate) : 0;
     const t0 = ctx.currentTime + LEAD + countSec;
     this._applyLoop();

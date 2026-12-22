@@ -1,0 +1,610 @@
+/* =====================================================================
+   drumedit.js — drum transcription on a song's Practice tab
+   ---------------------------------------------------------------------
+   One panel that:
+   - TRANSCRIBES the drums (the drums stem if the song is split, else the
+     whole mix) with the model in transcribe.worker.js, for the whole song
+     or just the current loop, and snaps the hits to the song's beats
+     (drumscore.js).
+   - SHOWS the result as notation, a few bars at a time, following the
+     playhead while the song plays.
+   - PLAYS it along with the song in the current kit (scorelayer.js), so
+     you can compare it with the real drums (mute the Drums stem to hear
+     only the transcription).
+   - EDITING MODE: a grid with one row per drum sound.
+       Select tool:  tap a note to select it; with "Add to selection" on
+                     (or Shift/Ctrl held), taps add or remove notes; drag
+                     across the grid to select everything inside.
+       Draw tool:    tap an empty cell to add a note of that row's sound,
+                     tap a note to remove it.
+       With notes selected: change them to another sound, make them
+                     normal / accent / ghost, move them a step earlier or
+                     later, set how long cymbals ring (or drag the end of a
+                     cymbal's ring line), change the feel of their beats,
+                     or delete them.
+       "Select all": every note of one sound in the whole song, the loop,
+                     or the bars on screen, e.g. to fix a sound the
+                     transcriber got wrong throughout.
+       Tap a beat's label (16 / 3 / 6 / 32) above the grid to change how
+       that beat is divided; its notes snap again from where they were
+       heard. Every edit can be undone.
+   - SAVES a MIDI file of it, for Ableton or any DAW.
+   ===================================================================== */
+
+import { store, esc } from '../../core/storage.js';
+import { media, unpackPCM } from '../../core/media.js';
+import { decodeFile, saveBlob, fileName, fmtTime, RATE, cssColor } from '../../core/audiofile.js';
+import { detectTempo } from '../../core/bpm.js';
+import { playHit, audio } from '../../core/audio.js';
+import { INSTRUMENTS, ALL_SOUNDS, voiceFor } from '../../core/kit.js';
+import { renderPattern } from '../../core/render.js';
+import * as ds from './drumscore.js';
+
+const RING_CHOICES = [[null, 'Let ring'], [0.25, '1/16 note'], [0.5, '1/8 note'], [1, '1 beat'], [2, '2 beats'], [4, '4 beats']];
+const UNDO_MAX = 100;
+
+export class DrumPanel {
+  /** box: the panel's element. ctx: { song, app, player, onChange(), wave } */
+  constructor(box, ctx) {
+    Object.assign(this, ctx);
+    this.box = box;
+    this.score = null;
+    this.sel = new Set();
+    this.undo = []; this.redo = [];
+    this.page = 0;                // first bar on screen
+    this.follow = true;
+    this.editing = false;
+    this.tool = 'select';
+    this.multi = false;
+    this.showAll = false;
+    this.job = null;
+    this.key = `${this.song.id}:drums`;
+    this._raf = 0;
+    this.load();
+  }
+
+  /* ---------------- loading and saving ---------------- */
+
+  async load() {
+    this.score = await media.get(this.key) || null;
+    const s = this.song;
+    // The song's tempo or first beat changed since transcribing: re-snap.
+    if (this.score && s.bpm && (Math.abs(this.score.bpm - s.bpm) > 1e-6 || Math.abs(this.score.offset - (s.offset || 0)) > 1e-6)) {
+      ds.regrid(this.score, { bpm: s.bpm, offset: s.offset || 0, meter: s.meter });
+      this.notice = 'The song\'s tempo or beat 1 changed since this was transcribed, so the notes were snapped to the new beat grid.';
+      this.save();
+    }
+    this.layer.score = this.score;
+    this.render();
+  }
+
+  get layer() { return this.app.score; }
+
+  save() {
+    clearTimeout(this._saveT);
+    this._saveT = setTimeout(() => {
+      if (!this.score) return;
+      media.put(this.key, this.score).catch(() => {});
+      this.song.drums = { notes: this.score.notes.length, made: this.score.made, edited: Date.now() };
+      this.onChange?.();
+    }, 400);
+  }
+
+  /** Run an edit with undo. fn changes this.score in place. */
+  edit(fn) {
+    this.undo.push(JSON.stringify(this.score));
+    if (this.undo.length > UNDO_MAX) this.undo.shift();
+    this.redo = [];
+    fn();
+    // Selected notes that no longer exist drop out of the selection.
+    const live = new Set(this.score.notes.map(n => n.id));
+    for (const id of [...this.sel]) if (!live.has(id)) this.sel.delete(id);
+    this.layer.score = this.score;
+    this.save(); this.draw();
+  }
+  step(from, to) {
+    if (!from.length) return;
+    to.push(JSON.stringify(this.score));
+    this.score = JSON.parse(from.pop());
+    this.layer.score = this.score;
+    this.sel.clear(); this.save(); this.draw();
+  }
+
+  dispose() {
+    cancelAnimationFrame(this._raf);
+    this.job?.terminate();
+    this.layer.on = false; this.layer.score = null;
+    this.player.wantClock = false;
+    removeEventListener('keydown', this._keys);
+    this._ro?.disconnect();
+  }
+
+  /* ---------------- the panel ---------------- */
+
+  render() {
+    const s = this.song, sc = this.score;
+    const hasDrums = s.audio?.stems?.includes('drums');
+    const loop = this.player.loop;
+    const loopTxt = loop.b > loop.a ? `${fmtTime(loop.a)}–${fmtTime(loop.b)}` : '';
+    if (this.job) return this.progressView();
+    if (!sc) {
+      this.box.innerHTML = `
+        <h2>Drum transcription</h2>
+        <p>Writes out the drum part as notation you can read, play along with and correct. It hears five kinds of sound
+          (kick, snare, toms, hi-hat and cymbals); in Editing mode you can turn them into any drum, like Ride or Open hi-hat.</p>
+        ${hasDrums ? '' : '<p class="warn">Works much better on the Drums stem: split the song into stems first (above) if you can.</p>'}
+        ${s.bpm ? '' : '<p class="hint">The song\'s tempo will be detected first, so the notes can be snapped to its beats.</p>'}
+        <div class="trow">
+          <button class="primary" data-a="all">Transcribe the ${hasDrums ? 'drums' : 'whole song'}</button>
+          ${loopTxt ? `<button data-a="loop">Only the loop (${loopTxt})</button>` : ''}
+        </div>
+        <p class="hint">Runs on this device and takes about a minute for a song (longer on a phone). A first draft: expect to fix some notes.</p>
+        <p class="warn" id="dMsg"></p>`;
+      this.box.querySelector('[data-a="all"]').onclick = () => this.transcribe(false);
+      const l = this.box.querySelector('[data-a="loop"]'); if (l) l.onclick = () => this.transcribe(true);
+      return;
+    }
+    this.box.innerHTML = `
+      <h2>Drum transcription</h2>
+      ${this.notice ? `<p class="hint">${esc(this.notice)}</p>` : ''}
+      <div class="trow dtop">
+        <label class="chk"><input type="checkbox" id="dPlay" ${this.layer.on ? 'checked' : ''}> Play it with the song</label>
+        <label class="chk"><input type="checkbox" id="dFollow" ${this.follow ? 'checked' : ''}> Follow playback</label>
+        <button id="dEditBtn" class="${this.editing ? 'on' : ''}" aria-pressed="${this.editing}">${this.editing ? 'Done editing' : 'Editing mode'}</button>
+        <button id="dMidi">Save as MIDI</button>
+        <details class="more"><summary>More</summary>
+          <div class="trow">
+            <button id="dRedo">Transcribe again${loopTxt ? '…' : ''}</button>
+            ${loopTxt ? `<button id="dRedoLoop">Transcribe the loop again (${loopTxt})</button>` : ''}
+            <button id="dDel" class="danger">Delete transcription</button>
+          </div>
+        </details>
+      </div>
+      <p class="hint" id="dInfo"></p>
+      <div class="pager trow">
+        <button id="dPrev" aria-label="Earlier bars">◀</button><b id="dBars"></b><button id="dNext" aria-label="Later bars">▶</button>
+      </div>
+      <div class="paper"><div id="dScore" class="score"></div></div>
+      <div id="dEdit" ${this.editing ? '' : 'hidden'}>
+        <div class="etools trow">
+          <div class="seg" role="group" aria-label="Tool">
+            <button data-tool="select" aria-pressed="${this.tool === 'select'}">Select</button>
+            <button data-tool="draw" aria-pressed="${this.tool === 'draw'}">Draw / erase</button>
+          </div>
+          <label class="chk"><input type="checkbox" id="dMulti" ${this.multi ? 'checked' : ''}> Add to selection</label>
+          <button id="dUndo" aria-label="Undo">↶ Undo</button><button id="dRedoE" aria-label="Redo">↷ Redo</button>
+        </div>
+        <div class="trow selall">
+          <span>Select all</span>
+          <select id="dAllSound" aria-label="Sound to select">${this.usedSounds().map(k => `<option value="${k}">${INSTRUMENTS[k].name}</option>`).join('')}</select>
+          <select id="dAllWhere" aria-label="Where"><option value="song">in the whole song</option>${loop.b > loop.a ? '<option value="loop">in the loop</option>' : ''}<option value="page">in these bars</option></select>
+          <button id="dAllGo">Select</button>
+        </div>
+        <div class="selbar" id="dSelBar"></div>
+        <canvas id="dGrid" class="dgrid" aria-label="Drum grid: one row per sound, one column per step"></canvas>
+        <div class="trow"><label class="chk"><input type="checkbox" id="dShowAll" ${this.showAll ? 'checked' : ''}> Show every drum sound as a row</label></div>
+        <p class="hint">Tap a beat's number above the grid (16, 3, 6, 32) to change how that beat is divided: 16ths, triplets, 16th triplets or 32nds.</p>
+      </div>
+      <p class="hint credit">Transcribed with ADTOF (M. Zehren, M. Alunno, P. Bientinesi), PyTorch port by X. Riley. CC BY-NC-SA 4.0: free for personal, non-commercial use.</p>`;
+    const $ = id => this.box.querySelector('#' + id);
+    $('dPlay').onchange = e => { this.layer.on = e.target.checked; this.player.wantClock = e.target.checked; if (this.player.playing) { this.player.pause(); this.player.play(); } };
+    $('dFollow').onchange = e => { this.follow = e.target.checked; };
+    $('dEditBtn').onclick = () => { this.editing = !this.editing; this.render(); };
+    $('dMidi').onclick = () => saveBlob(ds.toMidi(this.score, `${s.title} - drums`), fileName(`${s.title} - drums.mid`));
+    $('dRedo').onclick = () => this.confirm($('dRedo'), 'Tap again: replaces the whole transcription, edits included', () => this.transcribe(false));
+    const rl = $('dRedoLoop'); if (rl) rl.onclick = () => this.confirm(rl, 'Tap again: replaces the notes in the loop', () => this.transcribe(true));
+    $('dDel').onclick = () => this.confirm($('dDel'), 'Tap again to delete it', async () => {
+      await media.del(this.key); this.score = null; this.layer.score = null; this.song.drums = null; this.onChange?.(); this.render();
+    });
+    $('dPrev').onclick = () => { this.follow = false; $('dFollow').checked = false; this.page -= this.barsShown(); this.draw(); };
+    $('dNext').onclick = () => { this.follow = false; $('dFollow').checked = false; this.page += this.barsShown(); this.draw(); };
+    if (this.editing) this.bindEditor();
+    this._ro?.disconnect();
+    this._ro = new ResizeObserver(() => this.draw());
+    this._ro.observe(this.box);
+    this.draw();
+    this.loop();
+  }
+
+  confirm(btn, text, fn) {
+    if (btn.dataset.armed === '1') fn();
+    else { btn.dataset.armed = '1'; btn.textContent = text; }
+  }
+
+  usedSounds() {
+    const used = new Set(this.score.notes.map(n => n.s));
+    return ALL_SOUNDS.filter(k => used.has(k));
+  }
+  rows() {
+    const used = new Set(this.score.notes.map(n => n.s));
+    const base = ['crash', 'ride', 'hihat', 'snare', 'tomHigh', 'tomMid', 'tomFloor', 'kick'];
+    return ALL_SOUNDS.filter(k => this.showAll || used.has(k) || base.includes(k));
+  }
+  barsShown() {
+    const w = this.box.clientWidth || 600;
+    return w < 520 ? 1 : w < 900 ? 2 : 4;
+  }
+  bpb() { return ds.beatsPerBar(this.score.meter); }
+  firstBar() { return Math.floor(Math.min(0, ...this.score.notes.map(n => n.b)) / this.bpb()); }
+  lastBar() { return Math.ceil(Math.max(1, ...this.score.notes.map(n => n.b + 0.01)) / this.bpb()); }
+
+  /* ---------------- notation + grid drawing ---------------- */
+
+  draw() {
+    if (!this.score || !this.box.querySelector('#dScore')) return;
+    const n = this.barsShown();
+    this.page = Math.max(this.firstBar(), Math.min(this.page, this.lastBar() - 1));
+    const from = this.page, to = from + n;
+    // Bar 0 and below: a pickup (notes before the first downbeat).
+    this.box.querySelector('#dBars').textContent = n === 1 ? (from + 1 <= 0 ? 'Pickup' : `Bar ${from + 1}`)
+      : from + 1 <= 0 ? (to >= 1 ? `Pickup, bars 1–${to}` : 'Pickup') : `Bars ${from + 1}–${to}`;
+    this.box.querySelector('#dInfo').textContent =
+      `${this.score.notes.length} notes · snapped to ${this.score.bpm} BPM` + (this.sel.size ? ` · ${this.sel.size} selected` : '');
+    // Notation for these bars.
+    const { pattern, ids } = ds.notation(this.score, from, to);
+    const box = this.box.querySelector('#dScore');
+    this.vf = renderPattern(box, pattern, this.score.meter, { repeat: false, firstBar: from + 1, perLine: n });
+    this.vfIds = ids;
+    this.vf.forEach((el, i) => {
+      if (!el) return;
+      const selected = ids[i].some(id => this.sel.has(id));
+      el.classList.toggle('sel', selected);
+      el.style.cursor = this.editing ? 'pointer' : '';
+      el.onclick = this.editing ? () => this.pick(new Set(ids[i]), true) : null;
+    });
+    this.pageBeats = [from * this.bpb(), to * this.bpb()];
+    if (this.editing) { this.drawGrid(); this.selBar(); }
+  }
+
+  /* The grid: rows = sounds, columns = steps (each beat split by its feel). */
+  layout() {
+    const c = this.box.querySelector('#dGrid');
+    const w = c.clientWidth || 600, rows = this.rows();
+    const L = Math.min(110, Math.max(70, w * 0.18)), H = 24, top = 26;
+    const [b0, b1] = this.pageBeats;
+    const bw = (w - L - 4) / (b1 - b0);
+    return { c, w, rows, L, H, top, b0, b1, bw, h: top + rows.length * H + 4 };
+  }
+
+  drawGrid() {
+    const g = this.layout(); const { c, w, rows, L, H, top, b0, b1, bw, h } = g;
+    const dpr = devicePixelRatio || 1;
+    c.style.height = h + 'px';
+    c.width = Math.round(w * dpr); c.height = Math.round(h * dpr);
+    const x = c.getContext('2d'); x.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const col = (n, f) => cssColor(c, n, f);
+    const ink = col('--ink', '#111'), mute = col('--mute', '#888'), line = col('--line', '#ccc'),
+      red = col('--red', '#d4202a'), panel = col('--panel', '#f3f3f3');
+    x.clearRect(0, 0, w, h);
+    x.font = '600 12px Barlow, system-ui, sans-serif'; x.textBaseline = 'middle';
+    // Row stripes and names.
+    rows.forEach((k, r) => {
+      const y = top + r * H;
+      if (r % 2) { x.fillStyle = panel; x.fillRect(0, y, w, H); }
+      x.fillStyle = ink; x.textAlign = 'left';
+      x.fillText(INSTRUMENTS[k].name, 6, y + H / 2, L - 10);
+    });
+    // Columns: steps, beats and bars; feel labels on top.
+    const bpb = this.bpb();
+    for (let k = Math.floor(b0); k < b1; k++) {
+      const f = ds.feelOf(this.score, k), X = L + (k - b0) * bw;
+      for (let j = 1; j < f; j++) { x.fillStyle = line; x.globalAlpha = 0.5; x.fillRect(Math.round(X + j * bw / f), top, 1, rows.length * H); }
+      x.globalAlpha = 1;
+      const bar = ((k % bpb) + bpb) % bpb === 0;
+      x.fillStyle = bar ? ink : mute; x.fillRect(Math.round(X), bar ? 0 : top, bar ? 2 : 1, rows.length * H + (bar ? top : 0));
+      x.fillStyle = f === 4 ? mute : red; x.textAlign = 'center';
+      x.fillText(String(ds.FEELS[f] && { 4: '16', 3: '3', 6: '6', 8: '32' }[f]), X + bw / 2, top / 2 + 2);
+      if (bar) { x.textAlign = 'left'; x.fillStyle = ink; x.fillText(String(Math.floor(k / bpb) + 1), X + 4, 8); }
+    }
+    // Notes.
+    const rIdx = new Map(rows.map((k, i) => [k, i]));
+    this.hits = [];
+    for (const n of this.score.notes) {
+      if (n.b < b0 - 1e-6 || n.b >= b1 - 1e-6 || !rIdx.has(n.s)) continue;
+      const k = Math.floor(n.b + 1e-6), f = ds.feelOf(this.score, k);
+      const cw = bw / f, cx = L + (n.b - b0) * bw + cw / 2, cy = top + rIdx.get(n.s) * H + H / 2;
+      const rad = Math.max(4, Math.min(9, cw / 2 - 1, H / 2 - 3));
+      // Cymbal ring: a line to where it's choked.
+      if (n.ring != null) {
+        const ex = cx + n.ring * bw;
+        x.strokeStyle = red; x.lineWidth = 2; x.beginPath(); x.moveTo(cx, cy); x.lineTo(ex, cy); x.stroke();
+        x.fillStyle = red; x.fillRect(ex - 2, cy - 6, 4, 12);
+        this.hits.push({ id: n.id, ring: true, x: ex, y: cy });
+      }
+      x.beginPath(); x.arc(cx, cy, rad, 0, Math.PI * 2);
+      if (n.d === 'ghost') { x.strokeStyle = ink; x.lineWidth = 1.5; x.stroke(); }
+      else { x.fillStyle = n.d === 'accent' ? red : ink; x.fill(); }
+      if (this.sel.has(n.id)) { x.strokeStyle = red; x.lineWidth = 3; x.beginPath(); x.arc(cx, cy, rad + 3, 0, Math.PI * 2); x.stroke(); }
+      this.hits.push({ id: n.id, x: cx, y: cy, r: rad + 3 });
+    }
+    // Marquee.
+    if (this.marq) {
+      const { x0, y0, x1, y1 } = this.marq;
+      x.strokeStyle = red; x.setLineDash([4, 3]); x.lineWidth = 1;
+      x.strokeRect(Math.min(x0, x1), Math.min(y0, y1), Math.abs(x1 - x0), Math.abs(y1 - y0)); x.setLineDash([]);
+    }
+    // Playhead.
+    if (this.player.beat && this.player.playing) {
+      const pb = this.player.beatOf(this.player.position());
+      if (pb >= b0 && pb < b1) { x.fillStyle = red; x.fillRect(L + (pb - b0) * bw - 1, 0, 2, h); }
+    }
+    this.geom = g;
+  }
+
+  // Grid position → { row sound, beat k, step j, at (beat) } or null.
+  cellAt(px, py) {
+    const { rows, L, H, top, b0, bw } = this.geom;
+    if (px < L) return null;
+    const beat = b0 + (px - L) / bw, k = Math.floor(beat), f = ds.feelOf(this.score, k);
+    const j = Math.min(f - 1, Math.floor((beat - k) * f));
+    const r = Math.floor((py - top) / H);
+    return { sound: py < top ? null : rows[r] || null, k, j, at: k + j / f, header: py < top };
+  }
+  noteAt(px, py) {
+    let best = null, bd = Infinity;
+    for (const h of this.hits || []) {
+      const d = Math.hypot(h.x - px, h.y - py);
+      if (h.ring ? d < 12 : d <= h.r) if (d < bd) { bd = d; best = h; }
+    }
+    return best;
+  }
+
+  /* ---------------- editing ---------------- */
+
+  bindEditor() {
+    const $ = id => this.box.querySelector('#' + id);
+    this.box.querySelectorAll('[data-tool]').forEach(b => b.onclick = () => { this.tool = b.dataset.tool; this.render(); });
+    $('dMulti').onchange = e => { this.multi = e.target.checked; };
+    $('dUndo').onclick = () => this.step(this.undo, this.redo);
+    $('dRedoE').onclick = () => this.step(this.redo, this.undo);
+    $('dShowAll').onchange = e => { this.showAll = e.target.checked; this.draw(); };
+    $('dAllGo').onclick = () => {
+      const s = $('dAllSound').value, where = $('dAllWhere').value;
+      let from = -Infinity, to = Infinity;
+      if (where === 'loop') { from = this.player.beatOf(this.player.loop.a); to = this.player.beatOf(this.player.loop.b); }
+      if (where === 'page') [from, to] = this.pageBeats;
+      this.pick(ds.idsOfSound(this.score, s, from, to), this.multi);
+    };
+    const c = $('dGrid');
+    const pos = e => { const r = c.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+    c.onpointerdown = e => {
+      const [px, py] = pos(e); c.setPointerCapture(e.pointerId);
+      const add = this.multi || e.shiftKey || e.ctrlKey || e.metaKey;
+      const hit = this.noteAt(px, py), cell = this.cellAt(px, py);
+      this.drag = { px, py, hit, cell, add, moved: false };
+    };
+    c.onpointermove = e => {
+      const d = this.drag; if (!d) return;
+      const [px, py] = pos(e);
+      if (Math.hypot(px - d.px, py - d.py) > 6) d.moved = true;
+      if (!d.moved) return;
+      if (d.hit?.ring) {                       // dragging a cymbal's choke point
+        const n = this.score.notes.find(x => x.id === d.hit.id);
+        const cell = this.cellAt(px, py); if (!n || !cell) return;
+        d.ring = Math.max(0.125, cell.at + 1 / ds.feelOf(this.score, cell.k) - n.b);
+        n.ring = d.ring; this.drawGrid();
+      } else if (this.tool === 'select' && !d.hit) {
+        this.marq = { x0: d.px, y0: d.py, x1: px, y1: py }; this.drawGrid();
+      }
+    };
+    c.onpointerup = e => {
+      const d = this.drag; this.drag = null;
+      if (!d) return;
+      if (d.hit?.ring && d.moved) {             // finish a ring drag as one undoable edit
+        const n = this.score.notes.find(x => x.id === d.hit.id); const v = n.ring;
+        n.ring = d.prev; this.edit(() => ds.setRing(this.score, new Set([n.id]), v));
+        return;
+      }
+      if (this.marq) {                          // marquee selection
+        const { x0, y0, x1, y1 } = this.marq; this.marq = null;
+        const ids = new Set((this.hits || []).filter(h => !h.ring && h.x >= Math.min(x0, x1) && h.x <= Math.max(x0, x1) && h.y >= Math.min(y0, y1) && h.y <= Math.max(y0, y1)).map(h => h.id));
+        this.pick(ids, d.add); return;
+      }
+      if (d.moved) return;
+      if (d.cell?.header) {                     // tap a beat label: next feel
+        const k = d.cell.k, next = ds.FEEL_ORDER[(ds.FEEL_ORDER.indexOf(ds.feelOf(this.score, k)) + 1) % ds.FEEL_ORDER.length];
+        this.edit(() => ds.resnapBeats(this.score, [k], next)); return;
+      }
+      if (this.tool === 'draw') {
+        if (d.hit && !d.hit.ring) this.edit(() => ds.remove(this.score, new Set([d.hit.id])));
+        else if (d.cell?.sound) { this.audition(d.cell.sound); this.edit(() => ds.add(this.score, d.cell.sound, d.cell.at)); }
+        return;
+      }
+      if (d.hit && !d.hit.ring) { this.audition(this.score.notes.find(n => n.id === d.hit.id)?.s); this.pick(new Set([d.hit.id]), d.add); }
+      else if (!d.add) { this.sel.clear(); this.draw(); }
+      else if (d.cell?.sound && !d.cell.header) this.audition(d.cell.sound);
+    };
+    // Remember the ring value before a drag starts (for undo).
+    c.addEventListener('pointerdown', () => {
+      const d = this.drag; if (d?.hit?.ring) d.prev = this.score.notes.find(x => x.id === d.hit.id)?.ring;
+    });
+    // Keyboard: Delete, arrows, Ctrl+Z / Ctrl+Y (not while typing).
+    removeEventListener('keydown', this._keys);
+    this._keys = e => {
+      if (!this.editing || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
+      const mod = e.ctrlKey || e.metaKey;
+      if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? this.step(this.redo, this.undo) : this.step(this.undo, this.redo); }
+      else if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); this.step(this.redo, this.undo); }
+      else if (!this.sel.size) return;
+      else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); this.edit(() => ds.remove(this.score, this.sel)); }
+      else if (e.key === 'ArrowLeft') { e.preventDefault(); this.edit(() => ds.move(this.score, this.sel, -1)); }
+      else if (e.key === 'ArrowRight') { e.preventDefault(); this.edit(() => ds.move(this.score, this.sel, 1)); }
+      else if (e.key === 'Escape') { this.sel.clear(); this.draw(); }
+    };
+    addEventListener('keydown', this._keys);
+  }
+
+  pick(ids, add) {
+    if (!add) this.sel = new Set(ids);
+    else if ([...ids].every(id => this.sel.has(id))) ids.forEach(id => this.sel.delete(id));   // all already selected: toggle off
+    else ids.forEach(id => this.sel.add(id));
+    this.draw();
+  }
+
+  audition(sound) {
+    if (!sound) return;
+    audio.ensure();
+    playHit(voiceFor(sound, store.settings.kit || 'metal'), audio.now + 0.01, 0.8);
+  }
+
+  // The bar of actions for the selected notes.
+  selBar() {
+    const bar = this.box.querySelector('#dSelBar'); if (!bar) return;
+    if (!this.sel.size) { bar.innerHTML = '<p class="hint">Select notes to change them.</p>'; return; }
+    const notes = this.score.notes.filter(n => this.sel.has(n.id));
+    const sounds = new Set(notes.map(n => n.s));
+    const cymbals = notes.some(n => INSTRUMENTS[n.s]?.cymbal);
+    const beats = [...new Set(notes.map(n => Math.floor(n.b + 1e-6)))];
+    const feels = new Set(beats.map(k => ds.feelOf(this.score, k)));
+    bar.innerHTML = `
+      <div class="trow">
+        <b>${this.sel.size} selected</b>
+        <label>Change to <select id="dTo">
+          ${sounds.size > 1 ? '<option value="">(several sounds)</option>' : ''}
+          ${ALL_SOUNDS.map(k => `<option value="${k}" ${sounds.size === 1 && sounds.has(k) ? 'selected' : ''}>${INSTRUMENTS[k].name}</option>`).join('')}
+        </select></label>
+        <div class="seg" role="group" aria-label="Dynamics">
+          <button data-d="">Normal</button><button data-d="accent">Accent</button><button data-d="ghost">Ghost</button>
+        </div>
+        <button id="dLeft" aria-label="One step earlier">◀ Earlier</button><button id="dRight" aria-label="One step later">Later ▶</button>
+      </div>
+      <div class="trow">
+        ${cymbals ? `<label>Ring <select id="dRing">${RING_CHOICES.map(([v, t]) => `<option value="${v ?? ''}">${t}</option>`).join('')}</select></label>` : ''}
+        <label>Feel of ${beats.length === 1 ? 'this beat' : `these ${beats.length} beats`} <select id="dFeel">
+          ${feels.size > 1 ? '<option value="">(mixed)</option>' : ''}
+          ${ds.FEEL_ORDER.map(f => `<option value="${f}" ${feels.size === 1 && feels.has(f) ? 'selected' : ''}>${ds.FEELS[f].name}</option>`).join('')}
+        </select></label>
+        <button id="dDelSel" class="danger">Delete</button>
+        <button id="dClear">Clear selection</button>
+      </div>`;
+    const $ = id => bar.querySelector('#' + id);
+    $('dTo').onchange = e => { if (e.target.value) { this.audition(e.target.value); this.edit(() => ds.setSound(this.score, this.sel, e.target.value)); } };
+    bar.querySelectorAll('[data-d]').forEach(b => b.onclick = () => this.edit(() => ds.setDynamic(this.score, this.sel, b.dataset.d)));
+    $('dLeft').onclick = () => this.edit(() => ds.move(this.score, this.sel, -1));
+    $('dRight').onclick = () => this.edit(() => ds.move(this.score, this.sel, 1));
+    const r = $('dRing');
+    if (r) {
+      const rings = new Set(notes.filter(n => INSTRUMENTS[n.s]?.cymbal).map(n => n.ring ?? ''));
+      r.value = rings.size === 1 ? String([...rings][0]) : '';
+      r.onchange = e => this.edit(() => ds.setRing(this.score, this.sel, e.target.value === '' ? null : +e.target.value));
+    }
+    $('dFeel').onchange = e => { if (e.target.value) this.edit(() => ds.resnapBeats(this.score, beats, +e.target.value)); };
+    $('dDelSel').onclick = () => this.edit(() => ds.remove(this.score, this.sel));
+    $('dClear').onclick = () => { this.sel.clear(); this.draw(); };
+  }
+
+  /* ---------------- following playback ---------------- */
+
+  loop() {
+    cancelAnimationFrame(this._raf);
+    let lastBar = null, lastBeat = null;
+    const tick = () => {
+      this._raf = requestAnimationFrame(tick);
+      if (!this.score || !this.player.beat || !this.box.isConnected) return;
+      const pb = this.player.beatOf(this.player.position());
+      if (this.follow && this.player.playing) {
+        const n = this.barsShown(), bar = Math.floor(pb / this.bpb());
+        const page = Math.floor((bar - this.firstBar()) / n) * n + this.firstBar();
+        if (page !== this.page && page !== lastBar) { lastBar = page; this.page = page; this.draw(); return; }
+      }
+      // Highlight the notes being played in the notation.
+      if (this.vf && this.player.playing) {
+        const [b0] = this.pageBeats || [0];
+        const cur = Math.floor((pb - b0) * 4) / 4;
+        if (cur !== lastBeat) {
+          lastBeat = cur;
+          const pat = ds.notation(this.score, this.page, this.page + this.barsShown()).pattern.notes;
+          this.vf.forEach((el, i) => el?.classList.toggle('on', pat[i] && !pat[i].rest && pb - b0 >= pat[i].beat - 0.01 && pb - b0 < pat[i].beat + 0.2));
+        }
+        if (this.editing) this.drawGrid();
+      }
+    };
+    tick();
+  }
+
+  /* ---------------- transcribing ---------------- */
+
+  progressView() {
+    this.box.innerHTML = `<h2>Transcribing the drums…</h2>
+      <progress id="dProg" max="1" value="${this.prog || 0}"></progress>
+      <p class="hint" id="dProgText">${esc(this.progText || 'Getting ready…')}</p>
+      <button id="dCancel">Cancel</button>`;
+    this.box.querySelector('#dCancel').onclick = () => { this.job?.terminate(); this.job = null; this.render(); };
+  }
+
+  async transcribe(loopOnly) {
+    const s = this.song;
+    const show = (v, t) => {
+      this.prog = v; this.progText = t;
+      const p = this.box.querySelector('#dProg'); if (p) { p.value = v; this.box.querySelector('#dProgText').textContent = t; }
+    };
+    this.job = { terminate() {} };
+    this.progressView();
+    try {
+      show(0, 'Reading the audio…');
+      let channels;
+      if (s.audio?.stems?.includes('drums')) channels = unpackPCM(await media.get(`${s.id}:stem:drums`));
+      else channels = (await decodeFile(await media.get(`${s.id}:original`))).channels;
+      // The beat grid is needed to snap notes: detect it first if unknown.
+      if (!s.bpm) {
+        show(0.02, 'Finding the tempo…');
+        await new Promise(r => setTimeout(r, 20));
+        const r = detectTempo(channels, RATE, 4);
+        if (!r) throw new Error('couldn\'t find the tempo. Set the BPM (below) and try again.');
+        Object.assign(s, { bpm: r.bpm, offset: r.offset, bpmSource: 'detected from the audio' });
+        this.player.beat = { bpm: s.bpm, offset: s.offset, meter: s.meter || [4, 4], beatsPerBar: 4 };
+        this.onChange?.('tempo');
+      }
+      // Only the loop: cut it out (with half a second either side for context).
+      let shift = 0, keep = null;
+      if (loopOnly) {
+        const { a, b } = this.player.loop;
+        const i0 = Math.max(0, Math.floor((a - 0.5) * RATE)), i1 = Math.min(channels[0].length, Math.ceil((b + 0.5) * RATE));
+        channels = channels.map(ch => ch.slice(i0, i1));
+        shift = i0 / RATE; keep = [a, b];
+      }
+      const worker = new Worker(new URL('./transcribe.worker.js', import.meta.url), { type: 'module' });
+      this.job = worker;
+      const result = await new Promise((ok, fail) => {
+        worker.onmessage = e => {
+          const m = e.data;
+          if (m.type === 'progress') show(m.done, m.done < 0.25 ? 'Listening…' : m.done < 0.65 ? 'Recognising the drums…' : 'Putting it together…');
+          else if (m.type === 'result') ok(m); else if (m.type === 'error') fail(new Error(m.message));
+        };
+        worker.onerror = e => fail(new Error(e.message || 'the transcriber stopped unexpectedly'));
+        const [L, R] = channels.map(c => new Float32Array(c));
+        worker.postMessage({ left: L, right: R }, [L.buffer, R.buffer]);
+      });
+      worker.terminate(); this.job = null;
+      let hits = result.hits.map(h => ({ ...h, t: h.t + shift }));
+      if (keep) hits = hits.filter(h => h.t >= keep[0] - 0.02 && h.t < keep[1] - 0.02);
+      const grid = { bpm: s.bpm, offset: s.offset || 0, meter: s.meter || [4, 4] };
+      const fresh = ds.fromHits(hits, grid);
+      if (keep && this.score) {
+        // Replace just the loop's notes, as one undoable edit.
+        const from = ds.beatOfSec(this.score, keep[0]), to = ds.beatOfSec(this.score, keep[1]);
+        this.edit(() => {
+          this.score.notes = this.score.notes.filter(n => n.b < from - 1e-6 || n.b >= to - 1e-6);
+          let id = this.score.notes.reduce((m, n) => Math.max(m, n.id), 0);
+          for (const n of fresh.notes) this.score.notes.push({ ...n, id: ++id });
+          for (const [k, f] of Object.entries(fresh.feel)) if (+k >= from - 1 && +k < to) this.score.feel[k] = f;
+          this.score.notes.sort((a, b) => a.b - b.b);
+        });
+      } else {
+        if (this.score) this.undo.push(JSON.stringify(this.score));
+        this.score = fresh;
+        fresh.source = s.audio?.stems?.includes('drums') ? 'drums stem' : 'whole song';
+      }
+      this.notice = `Found ${hits.length} hits in ${Math.max(1, Math.round(result.seconds))} s.` +
+        (loopOnly ? ' (Loop only.)' : '') + ' Turn on "Play it with the song" to compare, and use Editing mode to fix what it got wrong.';
+      this.layer.score = this.score;
+      this.page = Math.floor(ds.beatOfSec(this.score, this.player.position()) / this.bpb());
+      this.save(); this.render();
+    } catch (err) {
+      this.job?.terminate?.(); this.job = null;
+      this.render();
+      const m = this.box.querySelector('#dMsg') || this.box.querySelector('#dInfo');
+      if (m) m.textContent = `The transcription didn't work: ${err.message}`;
+    }
+  }
+}

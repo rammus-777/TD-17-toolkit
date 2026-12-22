@@ -27,15 +27,25 @@
    drum-set notation: kick in the bottom space, snare 3rd space, cymbals
    as x noteheads above). `voice` is the sound in audio.js. */
 export const INSTRUMENTS = {
-  crash:  { name: 'Crash',     key: 'a/5/x2', voice: 'crash' },
-  ride:   { name: 'Ride',      key: 'f/5/x2', voice: 'ride' },
-  hihat:  { name: 'Hi-hat',    key: 'g/5/x2', voice: 'hh' },
-  cymbal: { name: 'Cymbal',    key: 'f/5/x2', voice: 'ride' },   // "whichever cymbal you blast on"
-  snare:  { name: 'Snare',     key: 'c/5',    voice: 'sn' },
-  kick:   { name: 'Kick',      key: 'f/4',    voice: 'bd' },
-  hhfoot: { name: 'Hi-hat foot', key: 'd/4/x2', voice: 'hf' }
+  crash:    { name: 'Crash',          key: 'a/5/x2', voice: 'crash',    midi: 49, cymbal: true },
+  china:    { name: 'China',          key: 'c/6/x2', voice: 'china',    midi: 52, cymbal: true },
+  splash:   { name: 'Splash',         key: 'b/5/x2', voice: 'splash',   midi: 55, cymbal: true },
+  ride:     { name: 'Ride',           key: 'f/5/x2', voice: 'ride',     midi: 51, cymbal: true },
+  rideBell: { name: 'Ride bell',      key: 'f/5/d2', voice: 'rideBell', midi: 53, cymbal: true },
+  hihat:    { name: 'Hi-hat',         key: 'g/5/x2', voice: 'hh',       midi: 42 },
+  hihatOpen:{ name: 'Open hi-hat',    key: 'g/5/x2', voice: 'hhOpen',   midi: 46, cymbal: true, open: true },
+  cymbal:   { name: 'Cymbal',         key: 'f/5/x2', voice: 'ride',     midi: 51, cymbal: true },   // "whichever cymbal you blast on"
+  tomHigh:  { name: 'High tom',       key: 'e/5',    voice: 'tomBasicHigh',  midi: 48 },
+  tomMid:   { name: 'Mid tom',        key: 'd/5',    voice: 'tomBasicMid',   midi: 45 },
+  snare:    { name: 'Snare',          key: 'c/5',    voice: 'sn',       midi: 38 },
+  sideStick:{ name: 'Side stick',     key: 'c/5/cx', voice: 'sideStick', midi: 37 },
+  tomFloor: { name: 'Floor tom',      key: 'a/4',    voice: 'tomBasicFloor', midi: 43 },
+  kick:     { name: 'Kick',           key: 'f/4',    voice: 'bd',       midi: 36 },
+  hhfoot:   { name: 'Hi-hat foot',    key: 'd/4/x2', voice: 'hf',       midi: 44 }
 };
 export const LANE_ORDER = ['crash', 'ride', 'hihat', 'cymbal', 'snare', 'kick', 'hhfoot'];
+// Every sound, top of the staff to the bottom (the transcription editor's rows and menu).
+export const ALL_SOUNDS = ['china', 'crash', 'splash', 'ride', 'rideBell', 'hihat', 'hihatOpen', 'tomHigh', 'tomMid', 'snare', 'sideStick', 'tomFloor', 'kick', 'hhfoot'];
 
 /* KITS: which sound each lane uses. One kit is chosen for the whole app
    (settings.kit), like the click sound: in the bottom bar's More panel or
@@ -43,11 +53,19 @@ export const LANE_ORDER = ['crash', 'ride', 'hihat', 'cymbal', 'snare', 'kick', 
    basic sound. Changing it fires a 'kitchange' event on window so every
    open screen can update. */
 export const KITS = {
-  metal: { name: 'Metal', kick: 'bdMetal', snare: 'snMetal', cymbal: 'china', ride: 'rideMetal', hihat: 'hhMetal' },
-  rock: { name: 'Rock', kick: 'bdRock', snare: 'snRock', cymbal: 'crashRock', crash: 'crashRock', ride: 'rideRock', hihat: 'hhRock' },
-  '808': { name: '808', kick: 'bd808', snare: 'sn808', cymbal: 'cy808', crash: 'cy808', ride: 'cy808', hihat: 'hh808', hhfoot: 'hh808' },
+  metal: { name: 'Metal', kick: 'bdMetal', snare: 'snMetal', cymbal: 'china', china: 'china', ride: 'rideMetal', rideBell: 'rideBellMetal', hihat: 'hhMetal', hihatOpen: 'hhOpenMetal',
+           tomHigh: 'tomMetalHigh', tomMid: 'tomMetalMid', tomFloor: 'tomMetalFloor' },
+  rock: { name: 'Rock', kick: 'bdRock', snare: 'snRock', cymbal: 'crashRock', crash: 'crashRock', china: 'chinaRock', ride: 'rideRock', hihat: 'hhRock', hihatOpen: 'hhOpenRock',
+          tomHigh: 'tomRockHigh', tomMid: 'tomRockMid', tomFloor: 'tomRockFloor' },
+  '808': { name: '808', kick: 'bd808', snare: 'sn808', cymbal: 'cy808', crash: 'cy808', china: 'cy808', splash: 'cy808', ride: 'cy808', rideBell: 'cb', hihat: 'hh808', hihatOpen: 'hhOpen808', hhfoot: 'hh808',
+           tomHigh: 'tom808High', tomMid: 'tom808Mid', tomFloor: 'tom808Floor', sideStick: 'cb' },
   standard: { name: 'Basic' }
 };
+// The order kits are listed in menus (an object key like '808' would
+// otherwise sort first).
+export const KIT_ORDER = ['metal', 'rock', '808', 'standard'];
+/** The voice name for one sound in one kit. */
+export const voiceFor = (lane, kit) => (KITS[kit] || KITS.standard)[lane] || INSTRUMENTS[lane]?.voice || 'sn';
 
 const STEP = { '8': 0.5, '16': 0.25, '32': 0.125, '16t': 1 / 6 };
 const VEL = { x: 0.65, X: 1, g: 0.25 };

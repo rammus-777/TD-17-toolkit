@@ -18,7 +18,7 @@
    ===================================================================== */
 
 // BEGIN FILES (written by tools/update_sw.py, don't edit by hand)
-const VERSION = 'a3e8eb2c00fe';
+const VERSION = 'a9297ebb72a7';
 const FILES = [
   "./",
   "index.html",
@@ -44,11 +44,16 @@ const FILES = [
   "js/modules/rudiments/data.js",
   "js/modules/rudiments/hybrids.js",
   "js/modules/rudiments/view.js",
+  "js/modules/songs/drumedit.js",
+  "js/modules/songs/drumscore.js",
   "js/modules/songs/lookup.js",
   "js/modules/songs/player.js",
+  "js/modules/songs/scorelayer.js",
   "js/modules/songs/separate.js",
   "js/modules/songs/separate.worker.js",
   "js/modules/songs/spotify.js",
+  "js/modules/songs/transcribe-core.js",
+  "js/modules/songs/transcribe.worker.js",
   "js/modules/songs/view.js",
   "js/modules/songs/wave.js",
   "js/modules/techniques/data.js",

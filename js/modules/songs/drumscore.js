@@ -1,0 +1,300 @@
+/* =====================================================================
+   drumscore.js — a drum transcription as editable notes
+   ---------------------------------------------------------------------
+   A "score" is what the transcriber found, snapped to the song's beats,
+   plus every edit you make. It's saved per song in IndexedDB
+   ("<songId>:drums").
+
+     score = {
+       bpm, offset, meter    the song's beat grid when it was made
+       feel: { 12: 3, … }    per beat: how it's divided (see FEELS);
+                             a beat not listed is in 16ths (4)
+       notes: [{
+         id      a unique number
+         s       the sound: a key of INSTRUMENTS (kick, snare, tomHigh …)
+         b       where it is, in beats from beat 1 of bar 1 (0 = the first
+                 downbeat; a pickup before it is negative). Snapped.
+         t       where it is in the recording, in seconds
+         p       where the transcriber heard it, in beats (unsnapped), so
+                 changing a beat's feel can snap it again properly
+         v       how hard, 0–1 (for playback)
+         d       'accent' | 'ghost' | undefined
+         ring    cymbals: undefined = let it ring, or a number of beats
+                 after which it's choked
+       }]
+     }
+
+   WHY SNAP PER BEAT
+   Real drummers mix straight 16ths and triplets, sometimes in the same
+   bar. So each beat gets its own division: whichever of 16ths, triplets,
+   16th triplets or 32nds fits its hits best, with a small preference for
+   the simpler ones (so a slightly rushed 16th isn't read as a 32nd).
+   ===================================================================== */
+
+import { INSTRUMENTS, ALL_SOUNDS } from '../../core/kit.js';
+
+/* How a beat can be divided. `cost` is a small penalty that keeps the
+   snapping on simpler divisions unless the hits really need a finer one. */
+export const FEELS = {
+  4: { name: '16ths', cost: 0 },
+  3: { name: 'Triplets', cost: 0.0012 },
+  6: { name: '16th triplets', cost: 0.003 },
+  8: { name: '32nds', cost: 0.004 }
+};
+export const FEEL_ORDER = [4, 3, 6, 8];
+
+const CLASS_TO_SOUND = ['kick', 'snare', 'tomMid', 'hihat', 'crash'];
+const r6 = x => Math.round(x * 1e6) / 1e6;
+
+export const beatsPerBar = meter => meter[0] * 4 / meter[1];
+export const feelOf = (score, k) => score.feel[k] || 4;
+export const beatOfSec = (score, sec) => (sec - score.offset) * score.bpm / 60;
+export const secOfBeat = (score, b) => score.offset + b * 60 / score.bpm;
+
+/* =====================================================================
+   FROM HITS TO A SCORE
+   ===================================================================== */
+
+/** hits from the transcriber → a new score on the song's grid. */
+export function fromHits(hits, { bpm, offset, meter }) {
+  const score = { v: 1, bpm, offset, meter: meter || [4, 4], feel: {}, notes: [], made: Date.now() };
+  // Loudness → accents and ghost notes, relative to each sound's typical level.
+  const med = {};
+  for (let c = 0; c < 5; c++) {
+    const l = hits.filter(h => h.cls === c).map(h => h.loud).sort((a, b) => a - b);
+    med[c] = l.length ? l[Math.floor(l.length / 2)] : 1;
+  }
+  // Toms: split by pitch into up to three drums (high, mid, floor).
+  const tomOf = tomSplitter(hits.filter(h => h.cls === 2).map(h => h.pitch));
+  let id = 1;
+  for (const h of hits) {
+    const rel = h.loud / (med[h.cls] || 1);
+    const s = h.cls === 2 ? tomOf(h.pitch) : CLASS_TO_SOUND[h.cls];
+    const p = r6(beatOfSec(score, h.t));
+    score.notes.push({
+      id: id++, s, t: h.t, p, b: p,
+      v: Math.max(0.2, Math.min(1, 0.75 * rel)),
+      d: rel > 1.55 ? 'accent' : (rel < 0.45 && (s === 'snare' || s === 'hihat')) ? 'ghost' : undefined
+    });
+  }
+  snapAll(score);
+  return score;
+}
+
+// Group tom hits into high / mid / floor by pitch, if they really differ.
+function tomSplitter(pitches) {
+  const ps = pitches.filter(x => x != null).sort((a, b) => a - b);
+  if (ps.length < 4 || ps[ps.length - 1] - ps[0] < 3) return () => 'tomMid';
+  const lo = ps[Math.floor(ps.length / 3)], hi = ps[Math.floor(ps.length * 2 / 3)];
+  return p => p == null ? 'tomMid' : p <= lo ? 'tomFloor' : p >= hi ? 'tomHigh' : 'tomMid';
+}
+
+/* =====================================================================
+   SNAPPING
+   ===================================================================== */
+
+// Which beat a raw position belongs to (a hit a hair early counts for the next beat).
+const beatIndex = p => Math.floor(p + 1 / 16);
+
+/** Choose each beat's feel from its hits and snap every note. */
+export function snapAll(score) {
+  const byBeat = new Map();
+  for (const n of score.notes) {
+    const k = beatIndex(n.p);
+    if (!byBeat.has(k)) byBeat.set(k, []);
+    byBeat.get(k).push(n);
+  }
+  score.feel = {};
+  for (const [k, ns] of byBeat) {
+    const f = bestFeel(ns.map(n => n.p - k));
+    if (f !== 4) score.feel[k] = f;
+    for (const n of ns) n.b = snap(n.p, k, f);
+  }
+  dedupe(score);
+}
+
+/** Snap the notes in some beats again with a chosen feel (from where they were heard). */
+export function resnapBeats(score, beats, feel) {
+  for (const k of beats) {
+    if (feel === 4) delete score.feel[k]; else score.feel[k] = feel;
+  }
+  const set = new Set(beats);
+  for (const n of score.notes) {
+    const k = beatIndex(n.p);
+    if (set.has(k)) { n.b = snap(n.p, k, feel); n.t = secOfBeat(score, n.b); }
+  }
+  dedupe(score);
+}
+
+function snap(p, k, f) { return r6(k + Math.round((p - k) * f) / f); }
+
+function bestFeel(rel) {
+  let best = 4, bestCost = Infinity;
+  for (const f of FEEL_ORDER) {
+    let cost = FEELS[f].cost;
+    for (const r of rel) { const e = r - Math.round(r * f) / f; cost += e * e; }
+    if (cost < bestCost - 1e-9) { best = f; bestCost = cost; }
+  }
+  return best;
+}
+
+// Two hits of the same sound on the same spot: keep the louder one.
+function dedupe(score) {
+  const seen = new Map();
+  for (const n of score.notes) {
+    const key = n.s + '@' + n.b;
+    const o = seen.get(key);
+    if (!o) seen.set(key, n);
+    else if (n.v > o.v) seen.set(key, n);
+  }
+  const keep = new Set(seen.values());
+  score.notes = score.notes.filter(n => keep.has(n)).sort((a, b) => a.b - b.b || ALL_SOUNDS.indexOf(a.s) - ALL_SOUNDS.indexOf(b.s));
+}
+
+/** The song's tempo or first beat changed: put every note back where it was heard, on the new grid. */
+export function regrid(score, { bpm, offset, meter }) {
+  Object.assign(score, { bpm, offset, meter: meter || score.meter });
+  for (const n of score.notes) n.p = r6(beatOfSec(score, n.t));
+  snapAll(score);
+}
+
+/* =====================================================================
+   EDITING (each returns nothing; the editor keeps undo snapshots)
+   ===================================================================== */
+
+const nextId = score => score.notes.reduce((m, n) => Math.max(m, n.id), 0) + 1;
+
+export function setSound(score, ids, s) {
+  for (const n of score.notes) if (ids.has(n.id)) { n.s = s; if (!INSTRUMENTS[s]?.cymbal) delete n.ring; }
+  dedupe(score);
+}
+export function setDynamic(score, ids, d) {
+  for (const n of score.notes) if (ids.has(n.id)) {
+    n.d = d || undefined;
+    n.v = d === 'accent' ? 1 : d === 'ghost' ? 0.3 : 0.75;
+  }
+}
+export function setRing(score, ids, beats) {
+  for (const n of score.notes) if (ids.has(n.id) && INSTRUMENTS[n.s]?.cymbal) {
+    if (beats == null) delete n.ring; else n.ring = beats;
+  }
+}
+/** Move notes by whole steps of their beat's feel (−1 = one step earlier). */
+export function move(score, ids, steps) {
+  for (const n of score.notes) if (ids.has(n.id)) {
+    const k = Math.floor(n.b + 1e-6), f = feelOf(score, k);
+    let b = r6(n.b + steps / f);
+    // Landed in another beat: snap to that beat's feel.
+    const k2 = Math.floor(b + 1e-6);
+    if (k2 !== k) b = snap(b, k2, feelOf(score, k2));
+    n.b = b; n.p = b; n.t = secOfBeat(score, b);
+  }
+  dedupe(score);
+}
+export function remove(score, ids) { score.notes = score.notes.filter(n => !ids.has(n.id)); }
+export function add(score, s, b) {
+  b = r6(b);
+  if (score.notes.some(n => n.s === s && Math.abs(n.b - b) < 1e-6)) return null;
+  const n = { id: nextId(score), s, b, p: b, t: secOfBeat(score, b), v: 0.75 };
+  score.notes.push(n);
+  dedupe(score);
+  return n.id;
+}
+
+/** Ids of every note of one sound, optionally only between two beats. */
+export function idsOfSound(score, s, from = -Infinity, to = Infinity) {
+  return new Set(score.notes.filter(n => n.s === s && n.b >= from - 1e-6 && n.b < to - 1e-6).map(n => n.id));
+}
+
+/* =====================================================================
+   NOTATION: bars of the score → notes for render.js
+   ===================================================================== */
+
+const CODE = { 1: ['16', false], 2: ['8', false], 3: ['8', true], 4: ['4', false] };
+
+/**
+ * Bars [fromBar, toBar) → { pattern: { notes, length }, ids: [[noteIds] per pattern note] }
+ * Bar 0 starts at beat 0 (the song's first downbeat).
+ */
+export function notation(score, fromBar, toBar) {
+  const bpb = beatsPerBar(score.meter);
+  const b0 = fromBar * bpb, b1 = toBar * bpb;
+  const inRange = score.notes.filter(n => n.b >= b0 - 1e-6 && n.b < b1 - 1e-6);
+  const notes = [], ids = [];
+  const push = (beat, code, dotted, tuplet, chord) => {
+    const keys = [...new Set(chord.map(n => INSTRUMENTS[n.s]?.key || 'c/5'))];
+    // Pattern beats are counted from the first bar shown.
+    notes.push({
+      i: notes.length, beat: r6(beat - b0), code, dotted, tuplet, rest: !chord.length,
+      keys: chord.length ? keys : undefined,
+      accent: chord.some(n => n.d === 'accent'),
+      ghost: chord.length > 0 && chord.every(n => n.d === 'ghost'),
+      open: chord.some(n => INSTRUMENTS[n.s]?.open),
+      choke: chord.some(n => n.ring != null),
+      dur: code === '4' ? 1 : 0.5
+    });
+    ids.push(chord.map(n => n.id));
+  };
+  for (let k = Math.floor(b0); k < b1; k++) {
+    const f = feelOf(score, k);
+    const slots = Array.from({ length: f }, () => []);
+    for (const n of inRange) {
+      const rel = n.b - k;
+      if (rel >= -1e-6 && rel < 1 - 1e-6) slots[Math.min(f - 1, Math.round(rel * f))].push(n);
+    }
+    const onsets = slots.map((s, i) => s.length ? i : -1).filter(i => i >= 0);
+    if (!onsets.length) { push(k, '4', false, 0, []); continue; }
+    if (f === 4) {
+      // Straight 16ths: each note lasts until the next one (rests where nothing starts the beat).
+      if (onsets[0] > 0) { const [c, dot] = CODE[onsets[0]]; push(k, c, dot, 0, []); }
+      onsets.forEach((o, j) => {
+        const len = (onsets[j + 1] ?? 4) - o;
+        const [c, dot] = CODE[len];
+        push(k + o / 4, c, dot, 0, slots[o]);
+      });
+    } else {
+      // Triplets, 16th triplets and 32nds: one symbol per step.
+      const code = f === 3 ? '8' : f === 6 ? '16' : '32';
+      for (let i = 0; i < f; i++) push(k + i / f, code, false, f === 3 || f === 6 ? 3 : 0, slots[i]);
+    }
+  }
+  return { pattern: { notes, length: b1 - b0 }, ids };
+}
+
+/* =====================================================================
+   MIDI FILE (for Ableton or any DAW)
+   ===================================================================== */
+
+/**
+ * The score as a Standard MIDI File (type 0, drums on channel 10), with
+ * the song's tempo and time signature. Time 0 is the start of the
+ * recording, so it lines up with the audio when both start at bar 1.
+ */
+export function toMidi(score, name = 'Drums') {
+  const PPQ = 480;
+  const lead = score.offset * score.bpm / 60;           // beats before the first downbeat
+  const ev = [];
+  for (const n of score.notes) {
+    const inst = INSTRUMENTS[n.s]; if (!inst) continue;
+    const tick = Math.max(0, Math.round((n.b + lead) * PPQ));
+    const vel = Math.max(1, Math.min(127, Math.round(n.v * 127)));
+    const len = n.ring != null ? Math.max(1, Math.round(n.ring * PPQ)) : PPQ / 8;
+    ev.push([tick, 0x99, inst.midi, vel], [tick + len, 0x89, inst.midi, 0]);
+  }
+  ev.sort((a, b) => a[0] - b[0] || (a[1] === 0x89 ? -1 : 1));
+  const bytes = [];
+  const vlq = x => { const out = [x & 0x7f]; while ((x >>= 7)) out.unshift((x & 0x7f) | 0x80); bytes.push(...out); };
+  const meta = (type, data) => { vlq(0); bytes.push(0xff, type); vlq(data.length); bytes.push(...data); };
+  meta(0x03, [...new TextEncoder().encode(name)]);
+  const us = Math.round(60e6 / score.bpm);
+  meta(0x51, [(us >> 16) & 255, (us >> 8) & 255, us & 255]);
+  const [num, den] = score.meter;
+  meta(0x58, [num, Math.round(Math.log2(den)), 24, 8]);
+  let last = 0;
+  for (const [tick, status, note, vel] of ev) { vlq(tick - last); last = tick; bytes.push(status, note, vel); }
+  vlq(0); bytes.push(0xff, 0x2f, 0x00);
+  const head = [0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 0, 0, 1, (PPQ >> 8) & 255, PPQ & 255];
+  const len = bytes.length;
+  const track = [0x4d, 0x54, 0x72, 0x6b, (len >>> 24) & 255, (len >> 16) & 255, (len >> 8) & 255, len & 255];
+  return new Blob([new Uint8Array([...head, ...track, ...bytes])], { type: 'audio/midi' });
+}
