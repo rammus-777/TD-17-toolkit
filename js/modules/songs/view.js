@@ -886,8 +886,11 @@ async function drawFiles(s) {
 async function lookup(s) {
   const out = q('#sResults');
   out.innerHTML = '<p class="hint">Asking MusicBrainz…</p>';
+  const btn = q('#sLookup'); btn.disabled = true;      // one request at a time
   try {
-    const rs = await searchRecording(s.title, s.artist);
+    const rs = await searchRecording(s.title, s.artist, {
+      onRetry: (sec, n) => { if (q('#sResults')) out.innerHTML = `<p class="hint">MusicBrainz is busy. Trying again in ${sec} s (attempt ${n + 1} of 4)…</p>`; }
+    });
     if (!q('#sResults')) return;
     out.innerHTML = rs.length ? `<p class="hint">Pick the right one:</p><ul class="results">${rs.map((r, i) => `<li><button data-i="${i}">
         <b>${esc(r.title)}</b> · ${esc(r.artist)}<br><span class="hint">${esc(r.album || 'single')} ${r.year ? `(${r.year})` : ''} ${r.length ? `· ${fmtTime(r.length)}` : ''}</span></button></li>`).join('')}</ul>`
@@ -899,5 +902,11 @@ async function lookup(s) {
         detailsSource: { label: 'MusicBrainz', url: r.url } });
       touch(s); openSong(s, 'about');
     };
-  } catch (err) { out.innerHTML = `<p class="warn">${esc(err.message)}</p>`; }
+  } catch (err) {
+    // Fallback: the MusicBrainz website itself, to look it up by hand.
+    const web = `https://musicbrainz.org/search?type=recording&query=${encodeURIComponent(`${s.title} ${s.artist || ''}`.trim())}`;
+    out.innerHTML = `<p class="warn">${esc(err.message)}</p>
+      <p class="hint">Or <a href="${web}" target="_blank" rel="noopener">search the MusicBrainz website</a> and copy the details in.</p>`;
+  }
+  if (q('#sLookup')) q('#sLookup').disabled = false;
 }
