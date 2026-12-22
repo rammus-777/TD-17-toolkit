@@ -3,6 +3,32 @@
 Plain-language reasons behind the Toolkit's design, newest first.
 When something changes, add an entry rather than editing an old one.
 
+## December 2026: Song details from Spotify, BPM in the details
+
+**MusicBrainz turns many browser lookups away** (503: about one request
+per second per internet address, shared on mobile data, plus overload at
+peak times). Lookups now retry a few times, further apart each time, and
+point to the MusicBrainz website as a fallback, but Spotify is the main
+source now.
+
+**Spotify in two levels.** (1) Its public link preview ("oEmbed") gives
+title and cover art with no setup, as soon as a link is pasted. (2) Full
+details (artist, album, year, length) come from the Web API's single-track
+endpoint, which needs a signed-in app. Since February 2026 Spotify's
+Development Mode requires the app owner to have Premium, allows one app
+and a handful of users: fine for a personal tool. The user creates the
+app once and pastes its Client ID.
+
+**Sign-in uses Authorization Code with PKCE and no scopes.** No secret in
+the page (it's public on GitHub), nothing about the account can be read,
+tokens stay in this browser only (not in backups), refresh happens
+silently, and "Disconnect" forgets them. The return from Spotify lands on
+the page's address with ?code=…; main.js finishes the sign-in before
+showing any screen, then tidies the address.
+
+**BPM is also a details field** (with where it came from: entered, tapped
+or detected), so a known tempo can be typed without opening the player.
+
 ## December 2026: Song library and Stem lab
 
 **Audio lives in IndexedDB, song details in the normal data.** Songs'

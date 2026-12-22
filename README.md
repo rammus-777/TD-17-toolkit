@@ -31,8 +31,9 @@ offline once it has been opened once.
 - **Rhythm Lab**: polyrhythms (3:2, 4:3, 5:4, 7:4 … or any pair from 2 to
   9) as two click layers with their own sounds, a circle that shows where
   you are in the cycle, and a counting grid.
-- **Songs**: your song library. Each song has details (looked up on
-  MusicBrainz, with the source linked), status, Spotify (full playback on
+- **Songs**: your song library. Each song has details and BPM (filled in
+  from a Spotify link once Spotify is connected, or from MusicBrainz, with
+  the source linked), cover art, status, Spotify (full playback on
   a computer when logged in to Premium; "Open in Spotify" on the phone),
   links and "find more" searches, sheet music and other files, notes and
   a journal of your practice sessions.

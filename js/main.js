@@ -22,6 +22,7 @@ import rudiments from './modules/rudiments/view.js';
 import techniques from './modules/techniques/view.js';
 import rhythm from './modules/rhythm/view.js';
 import songs from './modules/songs/view.js';
+import { finishConnect } from './modules/songs/spotify.js';
 import log from './modules/log/view.js';
 import data from './modules/data/view.js';
 
@@ -75,7 +76,11 @@ function route() {
   scrollTo(0, 0);
 }
 addEventListener('hashchange', route);
-route();
+// Coming back from Spotify's sign-in (songs/spotify.js)? Finish that first.
+finishConnect()
+  .then(r => { if (r) sessionStorage.setItem('spotifyMsg', r.message); })
+  .catch(() => {})
+  .finally(route);
 
 /* Space bar starts/stops the metronome from anywhere (unless you're typing),
    or the song, on a song's Practice tab. */

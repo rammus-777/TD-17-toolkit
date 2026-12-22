@@ -26,6 +26,7 @@ import { SongPlayer, MIN_RATE, MAX_RATE } from './player.js';
 import { Wave, peaksOf } from './wave.js';
 import { separate, modelReady, hasWebGPU, STEMS, STEM_NAMES, MODEL_MB, MODEL_URL } from './separate.js';
 import { searchRecording } from './lookup.js';
+import * as spotify from './spotify.js';
 
 export const STATUS = [
   ['wishlist', 'Want to learn'], ['learning', 'Learning'], ['practicing', 'Practicing'],
@@ -109,7 +110,8 @@ async function showList() {
       </div>
       ${list.length ? `<ul class="songlist">${list.map(s => {
         const lp = lastPlayed(s);
-        return `<li><a href="#songs/${s.id}">
+        return `<li><a href="#songs/${s.id}" class="${s.cover ? 'hascover' : ''}">
+          ${s.cover ? `<img src="${esc(s.cover)}" alt="" width="56" height="56" loading="lazy">` : ''}
           <span class="st st-${s.status}">${statusName(s.status)}</span>
           <b>${esc(s.title)}</b><span class="by">${esc(s.artist || '')}</span>
           <span class="meta">${s.bpm ? `${s.bpm} BPM · ` : ''}${s.audio?.stems?.length ? 'Stems' : s.audio ? 'Audio' : 'No audio yet'}${lp ? ` · played ${fmtDay(lp)}` : ''}</span></a></li>`;
@@ -749,7 +751,7 @@ function tick() {
    ABOUT & JOURNAL
    --------------------------------------------------------------------- */
 
-const spotifyId = url => (String(url || '').match(/(?:open\.spotify\.com\/(?:intl-[a-z-]+\/)?track\/|spotify:track:)([A-Za-z0-9]{22})/) || [])[1];
+const spotifyId = spotify.spotifyId;
 
 function aboutTab(s) {
   const body = q('#sBody');
@@ -759,6 +761,7 @@ function aboutTab(s) {
   body.innerHTML = `
     <section>
       <h2>Details</h2>
+      ${s.cover ? `<img class="cover" src="${esc(s.cover)}" alt="Cover art" width="120" height="120">` : ''}
       <div class="form details">
         <div class="trow">
           <label class="grow">Title <input data-k="title" value="${esc(s.title)}"></label>
@@ -768,11 +771,16 @@ function aboutTab(s) {
           <label class="grow">Album <input data-k="album" value="${esc(s.album || '')}"></label>
           <label>Year <input data-k="year" inputmode="numeric" size="5" value="${esc(s.year || '')}"></label>
           <label>Length <input data-k="lengthText" size="6" placeholder="3:45" value="${s.length ? fmtTime(s.length) : ''}"></label>
+          <label>BPM <input data-k="bpm" inputmode="decimal" size="6" placeholder="?" value="${s.bpm || ''}"></label>
         </div>
-        <p class="hint">${s.detailsSource ? `Details from <a href="${esc(s.detailsSource.url)}" target="_blank" rel="noopener">${esc(s.detailsSource.label)}</a>.` : 'Typed in by you.'}
-          ${s.bpm ? ` Tempo: ${s.bpm} BPM (${esc(s.bpmSource || 'entered')}).` : ''}</p>
-        <div class="trow"><button id="sLookup">Look up details (MusicBrainz)</button></div>
+        <p class="hint">${s.detailsSource ? `Details from <a href="${esc(s.detailsSource.url)}" target="_blank" rel="noopener">${esc(s.detailsSource.label)}</a>${s.detailsSource.edited ? ', edited by you' : ''}.` : 'Typed in by you.'}
+          ${s.bpm ? ` Tempo: ${s.bpm} BPM (${esc(s.bpmSource || 'entered')}).` : ' Tempo: tap it or detect it on the Practice tab, or type it here.'}</p>
+        <div class="trow">
+          ${sid ? '<button id="sFromSpotify" class="primary">Fill details from Spotify</button>' : ''}
+          <button id="sLookup">Look up details (MusicBrainz)</button>
+        </div>
         <div id="sResults"></div>
+        <div id="sSpotSetup"></div>
       </div>
     </section>
 
@@ -786,6 +794,7 @@ function aboutTab(s) {
         <a class="btnlink" href="https://open.spotify.com/search/${qstr}" target="_blank" rel="noopener">Find on Spotify</a>
       </div>
       <label class="grow">Spotify link <input id="sSpotify" placeholder="Share → Copy song link, then paste it here" value="${esc(s.spotify || '')}"></label>
+      <p class="hint" id="sSpotMsg">${spotify.connected() ? 'Spotify is connected for song details. <button id="sSpotOff" class="linkbtn">Disconnect</button>' : ''}</p>
     </section>
 
     <section>
@@ -828,13 +837,37 @@ function aboutTab(s) {
   body.querySelectorAll('.details input[data-k]').forEach(inp => inp.onchange = () => {
     const k = inp.dataset.k, v = inp.value.trim();
     if (k === 'lengthText') { const m = v.match(/^(\d+):(\d{1,2})$/); s.length = m ? +m[1] * 60 + +m[2] : (+v || null); }
+    else if (k === 'bpm') {
+      const n = parseFloat(v.replace(',', '.'));
+      s.bpm = n >= 20 && n <= 400 ? Math.round(n * 10) / 10 : null;
+      s.bpmSource = s.bpm ? 'entered' : null;
+      inp.value = s.bpm || '';
+    }
     else s[k] = v;
-    if (k === 'title' || k === 'artist') { s.detailsSource = s.detailsSource ? { ...s.detailsSource, edited: true } : null; }
+    if (['title', 'artist', 'album', 'year', 'lengthText'].includes(k) && s.detailsSource) s.detailsSource = { ...s.detailsSource, edited: true };
     touch(s);
     if (k === 'title') q('h1').textContent = s.title;
   });
   q('#sLookup').onclick = () => lookup(s);
-  q('#sSpotify').onchange = e => { s.spotify = e.target.value.trim(); touch(s); aboutTab(s); };
+  const off = q('#sSpotOff'); if (off) off.onclick = () => { spotify.disconnect(); aboutTab(s); };
+  q('#sSpotify').onchange = async e => {
+    s.spotify = e.target.value.trim();
+    const id = spotifyId(s.spotify);
+    if (s.spotify && !id) { q('#sSpotMsg').textContent = 'That isn\'t a Spotify song link. In Spotify: Share → Copy song link.'; touch(s); return; }
+    // The link preview needs no sign-in: it gives the cover art (and title).
+    if (id) try { const p = await spotify.preview(id); if (p.cover) s.cover = p.cover; if (!s.title && p.title) s.title = p.title; } catch { /* no preview: fine */ }
+    if (!id) s.cover = s.cover && s.coverFrom === 'spotify' ? null : s.cover;
+    if (id) s.coverFrom = 'spotify';
+    touch(s); aboutTab(s);
+  };
+  const fill = q('#sFromSpotify');
+  if (fill) fill.onclick = () => fillFromSpotify(s);
+  const msg = sessionStorage.getItem('spotifyMsg');
+  if (msg) {
+    sessionStorage.removeItem('spotifyMsg');
+    q('#sResults').innerHTML = `<p class="${/connected/.test(msg) ? 'saved' : 'warn'}">${esc(msg)}</p>`;
+    if (/connected/.test(msg) && sid) fillFromSpotify(s);
+  }
   q('#sLinks').onclick = e => { const i = e.target.dataset.i; if (i !== undefined) { s.links.splice(+i, 1); touch(s); aboutTab(s); } };
   q('#sLinkAdd').onsubmit = e => {
     e.preventDefault();
@@ -881,6 +914,54 @@ async function drawFiles(s) {
     await media.del(`${s.id}:file:${id}`);
     s.files = s.files.filter(f => f.id !== id); touch(s); drawFiles(s);
   };
+}
+
+/* ---- details from Spotify (needs the one-time connection; see spotify.js) ---- */
+async function fillFromSpotify(s) {
+  const id = spotifyId(s.spotify), out = q('#sResults');
+  if (!id) return;
+  if (!spotify.connected()) { spotifySetup(s); return; }
+  out.innerHTML = '<p class="hint">Asking Spotify…</p>';
+  try {
+    const t = await spotify.track(id);
+    Object.assign(s, { title: t.title, artist: t.artist, album: t.album, year: t.year, length: t.length || s.length,
+      cover: t.cover || s.cover, coverFrom: 'spotify', detailsSource: { label: 'Spotify', url: t.url } });
+    touch(s); openSong(s, 'about');
+  } catch (err) {
+    if (!q('#sResults')) return;
+    out.innerHTML = `<p class="warn">${esc(err.message)}</p>`;
+    if (!spotify.connected()) spotifySetup(s);
+  }
+}
+
+function spotifySetup(s) {
+  const box = q('#sSpotSetup'); if (!box) return;
+  const uri = spotify.redirectUri();
+  box.innerHTML = `
+    <div class="setup-steps">
+      <h3>Connect Spotify (once)</h3>
+      <p>Spotify only gives full song details to apps that sign in. It's free and takes a couple of minutes, using your Premium account:</p>
+      <ol>
+        <li>Open <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener">developer.spotify.com/dashboard</a>, log in, and choose <b>Create app</b>.</li>
+        <li>Name it anything (e.g. "Drummer's Toolkit") and add a short description.</li>
+        <li>Under <b>Redirect URIs</b>, add exactly this address:
+          <span class="copyrow"><code id="sUri">${esc(uri)}</code> <button id="sUriCopy" type="button">Copy</button></span></li>
+        <li>Tick <b>Web API</b>, agree to the terms, and save.</li>
+        <li>Open the app's <b>Settings</b>, copy its <b>Client ID</b> and paste it here:</li>
+      </ol>
+      <div class="trow">
+        <input id="sClientId" placeholder="Client ID (32 letters and numbers)" value="${esc(spotify.clientId())}" aria-label="Spotify Client ID" autocomplete="off" spellcheck="false">
+        <button id="sConnect" class="primary">Connect Spotify</button>
+      </div>
+      <p class="hint">Spotify will ask you to agree, then bring you back here. The Toolkit asks for no permissions on your account: it can only read public song info. Nothing is shared with anyone else.</p>
+      <p class="warn" id="sConnectMsg"></p>
+    </div>`;
+  q('#sUriCopy').onclick = async () => { try { await navigator.clipboard.writeText(uri); q('#sUriCopy').textContent = 'Copied'; } catch { q('#sUriCopy').textContent = 'Select and copy it'; } };
+  q('#sConnect').onclick = async () => {
+    try { await spotify.connect(q('#sClientId').value, `#songs/${s.id}/about`); }
+    catch (err) { q('#sConnectMsg').textContent = err.message; }
+  };
+  box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
 
 async function lookup(s) {
