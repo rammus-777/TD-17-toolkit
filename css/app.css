@@ -239,7 +239,6 @@ textarea{font:inherit;font-size:16px;border:1px solid var(--line);border-radius:
 .tabs a[aria-selected=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .stpick{display:flex;gap:6px;align-items:center}
 .filters{margin:14px 0}.filters input[type=search]{min-width:220px;flex:1}
-.filters .seg{flex-wrap:wrap}
 .addsong{background:var(--panel);padding:14px;border-radius:12px;margin:12px 0}
 .songlist{list-style:none;padding:0;display:grid;gap:8px}
 .songlist a{display:grid;grid-template-columns:auto 1fr;gap:2px 12px;padding:12px 14px;border-radius:12px;background:var(--panel);text-decoration:none}
@@ -292,3 +291,9 @@ textarea{font:inherit;font-size:16px;border:1px solid var(--line);border-radius:
 .results{list-style:none;padding:0;display:grid;gap:6px}.results button{text-align:left;width:100%;padding:8px 12px;min-height:auto}
 .danger-zone{margin-top:40px;padding-top:14px;border-top:1px solid var(--line)}
 @media(max-width:600px){.track{grid-template-columns:1fr auto auto}.track input{grid-column:1/-1}.ptime{margin-left:0}}
+/* Segmented buttons: a thin line between options so labels never run together. */
+.seg button+button{border-left:1px solid var(--line)}
+/* Filter chips: separate rounded buttons with space between (wrap on phones). */
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chips button{min-height:36px;padding:0 12px;border-radius:99px;font-weight:600}
+.chips button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}

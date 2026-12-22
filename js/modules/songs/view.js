@@ -28,7 +28,7 @@ import { separate, modelReady, hasWebGPU, STEMS, STEM_NAMES, MODEL_MB, MODEL_URL
 import { searchRecording } from './lookup.js';
 
 export const STATUS = [
-  ['wishlist', 'Want to learn'], ['learning', 'Learning'], ['practising', 'Practising'],
+  ['wishlist', 'Want to learn'], ['learning', 'Learning'], ['practicing', 'Practicing'],
   ['polishing', 'Polishing'], ['done', 'Got it']
 ];
 const statusName = k => (STATUS.find(s => s[0] === k) || STATUS[1])[1];
@@ -105,7 +105,7 @@ async function showList() {
       </form>
       <div class="trow filters">
         <input id="sSearch" type="search" placeholder="Search your songs" value="${esc(store.ui('songSearch') || '')}" aria-label="Search songs">
-        <div class="seg" id="sFilter">${[['all', 'All'], ...STATUS].map(([k, n]) => `<button data-f="${k}" aria-pressed="${k === filter}">${n}</button>`).join('')}</div>
+        <div class="chips" id="sFilter">${[['all', 'All'], ...STATUS].map(([k, n]) => `<button data-f="${k}" aria-pressed="${k === filter}">${n}</button>`).join('')}</div>
       </div>
       ${list.length ? `<ul class="songlist">${list.map(s => {
         const lp = lastPlayed(s);

@@ -62,7 +62,8 @@ function upgrade(d) {
     settings: { ...f.settings, ...(d.settings || {}) },
     sessions: Array.isArray(d.sessions) ? d.sessions : [],
     custom: { techniques: Array.isArray(d.custom?.techniques) ? d.custom.techniques : [] },
-    songs: Array.isArray(d.songs) ? d.songs : [],
+    // (Song status "practising" was renamed "practicing" in December 2026.)
+    songs: Array.isArray(d.songs) ? d.songs.map(s => s.status === 'practising' ? { ...s, status: 'practicing' } : s) : [],
     ui: { ...(d.ui || {}) }
   };
 }
