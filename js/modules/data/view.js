@@ -30,6 +30,11 @@ export default {
           <p>Replaces what's in this browser with the file's contents. A copy of the current data is kept first, so you can undo.</p>
           <div class="trow"><label class="filebtn">Choose backup file<input type="file" id="dFile" accept=".json,application/json"></label>
           <button id="dUndo" hidden>Undo last import</button></div>
+          <details><summary>Or paste backup text</summary>
+            <p class="hint">If you used "Copy backup text" (for example in the preview inside Claude, which can't save files), paste it here.</p>
+            <textarea id="dPaste" rows="5" placeholder='{"schema":1, …}'></textarea>
+            <button id="dPasteLoad">Load pasted backup</button>
+          </details>
           <p class="saved" id="dLoadMsg" role="status"></p>
         </section>
       </div>`;
@@ -63,9 +68,18 @@ export default {
       const f = e.target.files[0]; if (!f) return;
       try {
         const n = store.importJSON(await f.text());
-        $('dLoadMsg').textContent = `Loaded ${n} session${n === 1 ? '' : 's'} from ${f.name}. Your previous data is kept until you undo or import again.`;
+        $('dLoadMsg').textContent = `Loaded ${n} session${n === 1 ? '' : 's'} and ${store.data.songs.length} song${store.data.songs.length === 1 ? '' : 's'} from ${f.name}. Your previous data is kept until you undo or import again.`;
       } catch (err) { $('dLoadMsg').textContent = 'Couldn\'t load that file: ' + err.message; }
       e.target.value = ''; status();
+    };
+    $('dPasteLoad').onclick = () => {
+      const text = $('dPaste').value.trim(); if (!text) return;
+      try {
+        const n = store.importJSON(text);
+        $('dLoadMsg').textContent = `Loaded ${n} session${n === 1 ? '' : 's'} and ${store.data.songs.length} song${store.data.songs.length === 1 ? '' : 's'} from the pasted text. Your previous data is kept until you undo or import again.`;
+        $('dPaste').value = '';
+      } catch (err) { $('dLoadMsg').textContent = 'Couldn\'t load that text: ' + err.message; }
+      status();
     };
     $('dUndo').onclick = () => { if (store.undoImport()) $('dLoadMsg').textContent = 'Restored the data from before the import.'; status(); };
     status();

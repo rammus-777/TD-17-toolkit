@@ -779,7 +779,8 @@ function aboutTab(s) {
     <section>
       <h2>Spotify</h2>
       ${sid ? `<iframe class="spotify" src="https://open.spotify.com/embed/track/${sid}?utm_source=generator" width="100%" height="152" frameborder="0" allowfullscreen="" allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture" loading="lazy" title="Spotify player"></iframe>
-        <p class="hint">On a computer, logged in to Spotify Premium in this browser, this plays the whole song; on a phone Spotify only allows a preview here, so use the button.</p>` : ''}
+        <p class="hint">On a computer, logged in to Spotify Premium in this browser, this plays the whole song; on a phone Spotify only allows a preview here, so use the button.
+          If the box stays blank: the preview copy inside Claude can't show other websites' players (the full Toolkit can), or a privacy setting or blocker is stopping Spotify's player.</p>` : ''}
       <div class="trow">
         ${sid ? `<a class="btnlink" href="https://open.spotify.com/track/${sid}" target="_blank" rel="noopener">Open in Spotify</a>` : ''}
         <a class="btnlink" href="https://open.spotify.com/search/${qstr}" target="_blank" rel="noopener">Find on Spotify</a>

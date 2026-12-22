@@ -16,7 +16,14 @@ const API = 'https://musicbrainz.org/ws/2/recording';
 export async function searchRecording(title, artist) {
   const q = [`recording:"${title.replace(/"/g, '')}"`, artist ? `artist:"${artist.replace(/"/g, '')}"` : '']
     .filter(Boolean).join(' AND ');
-  const res = await fetch(`${API}?query=${encodeURIComponent(q)}&fmt=json&limit=10`, { headers: { Accept: 'application/json' } });
+  let res;
+  try {
+    res = await fetch(`${API}?query=${encodeURIComponent(q)}&fmt=json&limit=10`, { headers: { Accept: 'application/json' } });
+  } catch {
+    // A network error (not an answer from MusicBrainz): offline, or a page
+    // that isn't allowed to contact other websites (the preview inside Claude).
+    throw new Error('Couldn\'t reach MusicBrainz. Check your internet connection. (The preview copy inside Claude can\'t contact other websites; use the full Toolkit.)');
+  }
   if (!res.ok) throw new Error(`MusicBrainz didn't answer (${res.status}). Try again in a moment.`);
   const data = await res.json();
   return (data.recordings || []).map(r => {

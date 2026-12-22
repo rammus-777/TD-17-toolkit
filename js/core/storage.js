@@ -69,14 +69,18 @@ function upgrade(d) {
 }
 
 let saveTimer = null;
+function writeNow() {
+  clearTimeout(saveTimer); saveTimer = null;
+  try { localStorage.setItem(KEY, JSON.stringify(data)); persistent = true; }
+  catch { persistent = false; }
+}
 /** Save soon (batched, so dragging a slider doesn't write 60 times a second). */
 export function save() {
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
-    try { localStorage.setItem(KEY, JSON.stringify(data)); persistent = true; }
-    catch { persistent = false; }
-  }, 250);
+  saveTimer = setTimeout(writeNow, 250);
 }
+// Closing or reloading the page within that quarter second: save right away.
+addEventListener('pagehide', () => { if (saveTimer) writeNow(); });
 
 export const store = {
   get data() { return data; },

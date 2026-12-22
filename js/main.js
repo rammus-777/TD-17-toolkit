@@ -12,7 +12,7 @@
    ADDING A NEW SECTION LATER = add one line to MODULES and one nav link.
    ===================================================================== */
 
-import { load } from './core/storage.js';
+import { load, store } from './core/storage.js';
 import { Transport } from './core/transport.js';
 import { ClickLayer, mountBar } from './core/metronome.js';
 import { PatternLayer } from './core/notation.js';
@@ -37,6 +37,21 @@ const app = {
 };
 
 mountBar(document.getElementById('bar'), app);
+
+/* The preview copy inside Claude runs in a locked-down frame: it can't
+   reach other websites (MusicBrainz), show other sites' players
+   (Spotify), save files, or download the stem model. Say so once, with
+   a link to the full Toolkit. */
+export const FULL_URL = 'https://rammus-777.github.io/TD-17-toolkit/';
+export const isPreview = !/(^|\.)github\.io$|^localhost$|^127\.0\.0\.1$/.test(location.hostname);
+if (isPreview && !store.ui('previewNoteHidden')) {
+  const n = document.createElement('p');
+  n.className = 'previewnote';
+  n.innerHTML = `This is the preview copy inside Claude. Song lookups, the Spotify player, saving files and splitting stems only work in the
+    <a href="${FULL_URL}" target="_blank" rel="noopener">full Toolkit</a>. <button aria-label="Hide this note">✕</button>`;
+  n.querySelector('button').onclick = () => { store.ui('previewNoteHidden', true); n.remove(); };
+  document.getElementById('view').before(n);
+}
 
 // Handy for poking around in the browser's developer console
 // (e.g. toolkit.transport.bpm). Nothing depends on it.
