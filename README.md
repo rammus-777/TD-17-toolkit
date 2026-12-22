@@ -1,0 +1,93 @@
+# Drummer's Toolkit — light version
+
+A drum practice app that runs entirely in the browser: Firefox or Chrome,
+on a computer or a phone. Your data stays in the browser you use (save a
+backup file to move it).
+
+**Open it:** https://rammus-777.github.io/TD-17-toolkit/
+
+It can be installed like an app (Firefox on Android: menu → "Add app to
+Home screen"; on Windows, Edge or Chrome offer "Install") and works
+offline once it has been opened once.
+
+## What's in this version
+
+- **Metronome bar** at the bottom of every screen: play/stop, tempo,
+  tap tempo, meter (2/4 to 12/8), clicks per beat, accent, volumes.
+  The space bar starts and stops it.
+- **Rudiments**: all 40 PAS rudiments, plus Vic Firth's 52 hybrid
+  rudiments, as snare notation with sticking.
+  Plays at any tempo with a count-in, joins a running metronome at the
+  next bar line, highlights the note being played, and has a speed
+  trainer that adds a few BPM every so many repeats.
+- **Techniques**: blast beats (traditional, skank, hammer, bomb, gravity),
+  double bass basics, and foot techniques (heel-up, swivel, heel-toe,
+  slide) with a foot-position diagram that moves with the playback.
+  All as kit notation, each with a speed ladder, sources and "find more"
+  searches. Add your own techniques with a
+  tap-to-fill drum grid.
+- **Drum kits** for grooves: Metal, Rock, 808 or Basic, chosen once for
+  the whole app (bottom bar → Sound settings, or next to Play in Techniques).
+- **Rhythm Lab**: polyrhythms (3:2, 4:3, 5:4, 7:4 … or any pair from 2 to
+  9) as two click layers with their own sounds, a circle that shows where
+  you are in the cycle, and a counting grid.
+- **Practice log**: rate each session (Rough → Effortless). A chart shows
+  your best clean tempo over time for each rudiment.
+- **Backup**: save everything as one file and load it on another device.
+  Loading keeps a copy of the old data so it can be undone.
+
+## How the code is organised
+
+```
+index.html                 the page: header, the view area, the metronome bar
+css/app.css                the look
+js/main.js                 starts everything and switches between sections
+js/core/                   shared machinery every section uses
+  audio.js                 sound engine: synth drums and the click
+  transport.js             the one clock: tempo, play/stop, scheduling
+  metronome.js             the click layer and the bottom bar
+  notation.js              the pattern language, strokes, the pattern player
+  render.js                draws patterns as notation (uses VexFlow)
+  storage.js               saving, loading, backups
+  kit.js                   drum-kit grids (hi-hat, snare, kick …) → notes and strokes
+  poly.js                  the polyrhythm layer
+  practice.js              shared play button and practice-log panel
+js/modules/                one folder per section of the app
+  home/ rudiments/ techniques/ rhythm/ log/ data/
+  rudiments/data.js        the 40 PAS rudiments
+  rudiments/hybrids.js     the 52 Vic Firth hybrids
+vendor/vexflow-bravura.js  notation library (MIT licence, bundled for offline use)
+```
+
+Each section is a module with the same shape:
+`{ id, title, mount(element, app), unmount() }`. Adding a section
+(Songs, Stem lab …) means adding a folder and one line in
+`main.js`.
+
+## Running it on your own computer
+
+Browsers won't run this kind of app straight from a double-clicked file.
+It needs a tiny local web server. With Python installed:
+
+```
+cd drummers-toolkit
+py -m http.server 8000
+```
+
+Then open http://localhost:8000 in Firefox. (On Windows the Python command is `py`; elsewhere it's `python`.) (A good first Python
+command: it serves the folder you're in over the web.)
+
+See DECISIONS.md for why things are built the way they are.
+
+## Hosting and updates
+
+The app is hosted by GitHub Pages straight from this repository's `main`
+branch: whatever is in the repository is what the site serves.
+
+`sw.js` (the service worker) keeps a copy of the app's files for offline
+use. After changing any app file, run
+
+    python tools/update_sw.py
+
+so it lists the right files and gets a new version name; browsers then
+pick up the update on the next visit.

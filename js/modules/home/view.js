@@ -1,0 +1,47 @@
+/* =====================================================================
+   home/view.js — the start screen: pick up where you left off, and see
+   which sections exist and which are coming.
+   ===================================================================== */
+
+import { store, esc, fmtDay } from '../../core/storage.js';
+import { RUDIMENTS } from '../rudiments/data.js';
+
+const COMING = [
+  ['Kit connection', 'Your TD-17 over USB: hit-by-hit timing feedback'],
+  ['Song library', 'Songs in progress, journal, BPM lookup, Play in Spotify'],
+  ['Stem lab', 'Split songs into parts, drumless play-along, slow down'],
+  ['Scanner', 'Photos of your books into playable exercises']
+];
+
+export default {
+  id: 'home', title: 'Home',
+  mount(el) {
+    const last = RUDIMENTS.find(r => r.id === store.ui('rudiment'));
+    const recent = [...store.data.sessions].sort((a, b) => b.at - a.at)[0];
+    el.innerHTML = `
+      <div class="page">
+        <section class="hero">
+          <h1>Drummer's Toolkit</h1>
+          <p>Practice rudiments with notation and playback, keep the metronome running from any screen, and log each session to watch your tempos climb.</p>
+          <div class="trow">
+            <a class="primary btnlink" href="#rudiments">${last ? `Continue: ${esc(last.name)}` : 'Start with the rudiments'}</a>
+            <a class="btnlink" href="#log">Practice log</a>
+          </div>
+          ${recent ? `<p class="hint">Last session: ${esc(recent.name)} at ${esc(recent.unit)} = ${esc(recent.shown)}, ${fmtDay(recent.at)}.</p>` : ''}
+        </section>
+        <section>
+          <h2>Ready now</h2>
+          <div class="cards">
+            <a class="mod" href="#rudiments"><b>Rudiments</b><span>All 40 PAS rudiments and 52 hybrids: notation, playback, speed trainer</span></a>
+            <a class="mod" href="#techniques"><b>Techniques</b><span>Blast beats, double bass and your own techniques, with speed ladders</span></a>
+            <a class="mod" href="#rhythm"><b>Rhythm Lab</b><span>Polyrhythms: two layers, a circle to watch and a grid to count</span></a>
+            <a class="mod" href="#log"><b>Practice log</b><span>Sessions, ratings and your best clean tempo over time</span></a>
+            <a class="mod" href="#data"><b>Backup</b><span>Save or load your data to move it between devices</span></a>
+          </div>
+          <h2>Coming next</h2>
+          <div class="cards soon">${COMING.map(([t, d]) => `<div class="mod"><b>${t}</b><span>${d}</span></div>`).join('')}</div>
+        </section>
+      </div>`;
+  },
+  unmount() {}
+};

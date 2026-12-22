@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Drummer's Toolkit</title>
+<meta name="claude:search" content="A drum practice app: the 40 standard drum rudiments shown as snare notation with sticking, played back at any tempo with a count-in and speed trainer, plus a metronome bar that stays at the bottom of every screen. Practice sessions are logged with a tempo-over-time chart. Looks like a clean practice-room tool with red accents.">
+<meta name="theme-color" content="#151515">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<header class="top">
+  <a href="#home" class="brand">Drummer's Toolkit</a>
+  <nav id="nav" aria-label="Sections">
+    <a href="#rudiments">Rudiments</a>
+    <a href="#techniques">Techniques</a>
+    <a href="#rhythm">Rhythm Lab</a>
+    <a href="#log">Practice log</a>
+    <a href="#data">Backup</a>
+  </nav>
+</header>
+<main id="view"></main>
+<footer class="bar" id="bar" aria-label="Metronome"></footer>
+<!-- Notation library (bundled, MIT licence). Loaded before the app. -->
+<script src="vendor/vexflow-bravura.js"></script>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

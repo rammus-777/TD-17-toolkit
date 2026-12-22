@@ -1,0 +1,214 @@
+# Decisions log
+
+Plain-language reasons behind the Toolkit's design, newest first.
+When something changes, add an entry rather than editing an old one.
+
+## December 2026: Hosting on GitHub Pages, offline support
+
+**GitHub Pages, from the repository's main branch.** Free, https (needed
+for installing, offline support and, later, MIDI), and no build step:
+the files in the repository are the site.
+
+**Network first, stored copy as backup.** The service worker fetches the
+newest files when online (so updates just appear) and falls back to its
+stored copy offline or when the network takes over 3 seconds. A
+"cache first" strategy would load a touch faster but needs an update
+prompt; with a small app the simpler rule wins.
+
+**The file list is written by a Python script** (`tools/update_sw.py`), so
+nobody has to keep it in sync by hand, and it's a small, readable example
+of Python doing a chore.
+
+**PNG icons added** (192, 512 and a "maskable" one with padding) because
+Android needs them to offer installing; the SVG stays for browser tabs.
+
+## December 2026: Sound settings panel
+
+"More" is now "Sound settings". "Volume" used to turn down everything,
+click included; it's now "Kit volume" and only affects the drum sounds
+(a separate kitBus next to the clickBus), so the two sliders are truly
+independent. The tempo slider shows its value in BPM. On narrow phones
+the button wraps onto two lines so the tempo controls keep their size.
+
+## December 2026: Smoother foot diagram, drum kits
+
+**The foot diagram blends between poses instead of jumping.**
+Each pose is now a few numbers (board angle, where the ball of the foot
+sits along the board, heel tilt, hover height, beater position). Each foot
+gets a timeline of keyframes (its notes plus a lift or rebound in
+between), and every screen frame blends the two nearest ones, so the foot
+arrives at each pose exactly on its note. Blending "position along the
+board" rather than screen coordinates keeps the foot from passing through
+the board mid-move. The side view now shows both feet, so you can follow
+each one instead of one picture flipping between them.
+
+**Pose descriptions are a fixed list with a highlight.**
+Changing text made the steps below it jump; now every description is
+always there and only the highlight moves.
+
+**One drum kit for the whole app, like the click sound.**
+Metal (default), Rock, 808 and Basic. Set in the bottom bar's More panel
+or next to Play in Techniques; both change the same setting. A per-
+technique kit would mean hidden choices to keep track of. Switching while
+playing swaps the sounds without restarting. Rudiments keep the practice
+snare sound.
+
+**Kits are synthesised, not samples.** No sample files to license or
+download, and it works offline. The 808 is rebuilt the way the machine
+made its sounds (sine kick with a pitch drop, two tones plus noise for
+the snare, six square waves for the metal). Later, with the kit
+connected over MIDI on the computer, the Toolkit can play grooves through
+the TD-17's own kits instead.
+
+## December 2026: Foot techniques
+
+**A foot diagram instead of more text.**
+Foot technique is about position and motion, which notation can't show.
+Variants can now carry `foot: { view, poses }` and `steps`; feet.js draws
+the pedals from above (for the swivel, where the heel swings around the
+ball of the foot) or from the side (heel-up, heel-toe, slide). The pose
+follows the note being played, and when stopped the diagram previews the
+motion slowly. Poses cycle per foot, so RLRL swivel shows right-in,
+left-in, right-out, left-out.
+
+**Setup goes in a fold-out above the variants**, since it applies to all
+of them and is read once rather than every session.
+
+**The kick-note gap is shown in milliseconds.**
+On the TD-17 one kick pad hears both beaters, and its Mask Time ignores a
+hit that comes too soon after the last one. Showing the gap at the
+current tempo makes it easy to check against that setting when fast
+doubles seem to disappear.
+
+## December 2026: Techniques and Rhythm Lab
+
+**Kit patterns are written as grids, not in the rudiment language.**
+A rudiment is one line of strokes; a groove is several instruments at
+once. `core/kit.js` reads one text line per instrument ("x" hit, "X"
+accent, "g" ghost, "." rest), which is also exactly what the tap-to-fill
+editor produces, so suggested and custom techniques share one format.
+
+**Speed ladders instead of a single target.**
+Fast techniques like blast beats improve in steps. Each variant has rungs
+(e.g. 100 → 220 by 10). A rung counts as cleared only from a session
+logged Clean or Effortless, the same rule as the progress chart.
+
+**Sources are listed per technique and per variant**, with search links
+(YouTube, web) built from the variant name so "find more" never depends
+on a link going stale.
+
+**The Rhythm Lab's B layer replaces the click.**
+In A:B, B is the beat and follows the tempo in the bottom bar (one B
+note per quarter note); A is spread evenly over the same span. Playing
+the normal click on top would add a third layer, so the metronome click
+is muted while the Lab plays and comes back when it stops. Each layer
+picks its own sound from the click sounds.
+
+**The counting grid uses the least common multiple.**
+3:2 is counted in 6, 5:4 in 20. That's the standard way to learn a
+polyrhythm by counting; above about 20 slices it's easier to feel than
+count, which is why the circle view is there too.
+
+**Shared practice pieces moved into `core/practice.js`.**
+Rudiments, Techniques and the Rhythm Lab all need "play with count-in"
+and "log this session"; one copy means one place to fix.
+
+## December 2026: Click sounds
+
+**Seven click sounds, one global choice.**
+Electronic beep, metronome tick (with a bell on beat 1, like a wind-up
+metronome), wood block, clave, cowbell, hi-hat and side stick. All
+synthesized, so no files to load. Each keeps the same three levels
+(beat 1, beat, subdivision) so the bar is always easy to follow.
+
+**Loudness matched by measurement.**
+Each sound's level was measured and scaled so switching doesn't jump in
+volume. Click volume still sets the overall level.
+
+## December 2026: Vic Firth hybrid rudiments
+
+**All 52 hybrids, transcribed from Vic Firth's notation images.**
+The lessons show notation only as pictures, so each was read by eye and
+written in the pattern language. Entries that need checking carry a
+`check` note, shown in red on the screen and marked "?" in the list.
+
+**New notation features they needed.**
+Quintuplets (`q`), backsticks (`b`, circled-X notehead), sweeps (`s`,
+triangle notehead) and the malf (`m`, grace note after the stroke).
+Backstick and sweep get their own sounds (a woody click, a swish).
+
+**"Lead with left" for every rudiment.**
+Many lessons show a second sticking row for the left hand. Rather than
+storing both, the Toolkit swaps R and L on request.
+
+## December 2026: Buzz roll sound and a limiter
+
+**Buzz strokes are one continuous sound, not many bursts.**
+The first version stacked up to eight separate noise bursts per buzz
+stroke. They overlapped and summed past full volume, which clipped
+(the harsh sound you heard). Now each buzz stroke is a soft stick
+attack plus one stretch of filtered noise whose volume wobbles 25-35
+times a second, like bounces settling, and lasts until the next stroke.
+
+**A limiter on the master output.**
+Anything that piles up (fast rolls, flams on accents, the click on top)
+is turned down smoothly instead of distorting. Measured after the change:
+no clipped samples on any rudiment up to 200 BPM.
+
+## December 2026: Light version, first build
+
+**Browser-only first, the Hub later.**
+Everything in this version works in Firefox on Windows 11 and on the
+Galaxy S24, with no server. The Python Hub (sync, stem separation,
+scanner) comes later and plugs into the same modules.
+
+**One clock for everything (`transport.js`).**
+The metronome and the rudiment player schedule sounds on the same audio
+clock, so they can't drift apart, and the tempo in the bottom bar is the
+tempo everything plays at. This is how DAWs like Ableton work too.
+
+**Schedule ahead, don't "play now".**
+JavaScript timers can fire tens of milliseconds late. Instead, a timer
+wakes every 25 ms and books the next 120 ms of notes at exact times on
+the audio clock. Timing stays sample-accurate even if the page is busy.
+
+**Tempo is stored in quarter notes, shown in the meter's beat.**
+6/8 shows a dotted-quarter tempo (as books print it); 3/8, 5/8 and 7/8
+show eighth notes. Internally everything is quarter notes, so the
+practice log can compare tempos across meters.
+
+**A text pattern language (`notation.js`).**
+`R>/16 L/16 R/16 R/16` is a paradiddle. It's short enough to type and
+check by eye, and the scanner will turn photos into this same text. All
+future sections (techniques, songs) reuse it, so they get notation,
+playback and (later) MIDI scoring for free.
+
+**Notes vs strokes.**
+What's written (a diddled 16th) and what you play (two strokes) are kept
+separate. Playback uses strokes. Later, MIDI scoring will compare your
+hits to strokes, so a 5-stroke roll really is checked for five hits.
+
+**Roll rhythms follow your W5PR-Drums roll chart.**
+PAS defines stroke patterns but not one fixed rhythm. Matching the book
+you practice from avoids two conflicting versions of the same roll.
+
+**Buzz strokes are shown with three slashes.**
+Some books use a "z" on the stem instead. Three slashes is the most
+common notation and VexFlow supports it directly.
+
+**Synth drum sounds.**
+No sample files means a small app that works offline. When the kit
+connection arrives, exercises could also play on the TD-17's own sounds.
+
+**Notation on white "paper" in dark mode too.**
+Sheet music is printed black on white in your books, and VexFlow draws
+black; a white card reads like the page you compare it with.
+
+**Data in localStorage, with backups that can be undone.**
+Simple and available everywhere. Importing a backup keeps the previous
+data so it can be restored, following your rule: save a copy before
+anything is replaced. Audio files (Stem lab) will need IndexedDB later.
+
+**"Clean" means rated Clean or Effortless.**
+The progress line only uses those sessions, so the chart shows the
+fastest tempo you could play well, not the fastest you attempted.
