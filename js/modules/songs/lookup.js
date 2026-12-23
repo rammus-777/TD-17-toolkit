@@ -99,11 +99,19 @@ function describe(r) {
   };
 }
 
-/** 'album': studio album versions first, then singles/EPs, compilations,
-    live and bootlegs; oldest first within each. 'date': oldest first. */
+/** The ways results can be sorted (the "Sort by" menu). */
+export const SORTS = { album: 'Album versions first', longest: 'Longest first', newest: 'Newest first', oldest: 'Oldest first' };
+
+/** album:   studio album versions first, then singles/EPs, compilations,
+             live and bootlegs; oldest first within each.
+    longest / newest / oldest: by length or date (unknown ones last). */
 export function sortResults(list, sort = 'album') {
-  const byDate = (x, y) => (x.date || '9999').localeCompare(y.date || '9999');
-  return list.slice().sort(sort === 'date' ? byDate : (x, y) => KIND_ORDER[x.kind] - KIND_ORDER[y.kind] || byDate(x, y));
+  const oldest = (x, y) => (x.date || '9999').localeCompare(y.date || '9999');
+  const newest = (x, y) => (y.date || '').localeCompare(x.date || '');
+  const longest = (x, y) => (y.length || 0) - (x.length || 0);
+  const album = (x, y) => KIND_ORDER[x.kind] - KIND_ORDER[y.kind] || oldest(x, y);
+  const cmp = { album, longest, newest, oldest, date: oldest }[sort] || album;   // ("date" was the old name for oldest)
+  return list.slice().sort(cmp);
 }
 
 export const KIND_NAMES = { album: 'Studio album', single: 'Single', ep: 'EP', compilation: 'Compilation', soundtrack: 'Soundtrack', other: 'Other release', live: 'Live', bootleg: 'Unofficial' };

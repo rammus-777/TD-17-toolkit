@@ -25,7 +25,7 @@ import { logPanel, RATINGS } from '../../core/practice.js';
 import { SongPlayer, MIN_RATE, MAX_RATE } from './player.js';
 import { Wave, peaksOf } from './wave.js';
 import { separate, modelReady, hasWebGPU, STEMS, STEM_NAMES, MODEL_MB, MODEL_URL } from './separate.js';
-import { searchRecording, sortResults, KIND_NAMES } from './lookup.js';
+import { searchRecording, sortResults, KIND_NAMES, SORTS } from './lookup.js';
 import * as spotify from './spotify.js';
 import { DrumPanel } from './drumedit.js';
 
@@ -785,7 +785,7 @@ function aboutTab(s) {
         <div class="trow">
           <label class="grow">Album <input data-k="album" value="${esc(s.album || '')}"></label>
           <label>Year <input data-k="year" inputmode="numeric" size="5" value="${esc(s.year || '')}"></label>
-          <label>Length <input data-k="lengthText" size="6" placeholder="3:45" value="${s.length ? fmtTime(s.length) : ''}"></label>
+          <label>Length <input data-k="lengthText" size="6" aria-label="Length, minutes:seconds" value="${s.length ? fmtTime(s.length) : ''}"></label>
           <label>BPM <input data-k="bpm" inputmode="decimal" size="6" placeholder="?" value="${s.bpm || ''}"></label>
         </div>
         <p class="hint">${s.detailsSource ? `Details from <a href="${esc(s.detailsSource.url)}" target="_blank" rel="noopener">${esc(s.detailsSource.label)}</a>${s.detailsSource.edited ? ', edited by you' : ''}.` : 'Typed in by you.'}
@@ -932,17 +932,23 @@ async function lookup(s) {
     });
     if (!q('#sResults')) return;
     let sort = store.ui('mbSort') || 'album';
+    if (sort === 'date') sort = 'oldest';
+    let shown = 5;                          // more with "Show more"
     const draw = () => {
       const list = sortResults(rs, sort);
+      const more = list.length - shown;
       out.innerHTML = list.length ? `
-        <div class="trow resultsbar"><span class="hint">Pick the right one (${list.length}):</span>
-          <div class="seg" id="sMbSort"><button data-s="album" aria-pressed="${sort === 'album'}">Album versions first</button><button data-s="date" aria-pressed="${sort === 'date'}">Oldest first</button></div></div>
-        <ul class="results">${list.map((r, i) => `<li><button data-i="${i}">
+        <div class="trow resultsbar"><span class="hint">Pick the right one (${Math.min(shown, list.length)} of ${list.length}):</span>
+          <label>Sort by <select id="sMbSort">${Object.entries(SORTS).map(([k, n]) => `<option value="${k}" ${k === sort ? 'selected' : ''}>${n}</option>`).join('')}</select></label></div>
+        <ul class="results">${list.slice(0, shown).map((r, i) => `<li><button data-i="${i}">
           <b>${esc(r.title)}</b> · ${esc(r.artist)} <span class="kind k-${r.kind}">${KIND_NAMES[r.kind]}</span><br>
-          <span class="hint">${esc(r.album || 'no release listed')}${r.date ? ` · ${esc(r.date)}` : ''}${r.length ? ` · ${fmtTime(r.length)}` : ''}${r.note ? ` · ${esc(r.note)}` : ''}</span></button></li>`).join('')}</ul>`
+          <span class="hint">${esc(r.album || 'no release listed')}${r.date ? ` · ${esc(r.date)}` : ''}${r.length ? ` · ${fmtTime(r.length)}` : ''}${r.note ? ` · ${esc(r.note)}` : ''}</span></button></li>`).join('')}</ul>
+        ${more > 0 ? `<button id="sMbMore">Show more (${more} more)</button>` : ''}`
         : '<p class="hint">Nothing found. Check the spelling of the title and artist.</p>';
       const sw = q('#sMbSort');
-      if (sw) sw.onclick = e => { const b = e.target.closest('button[data-s]'); if (b) { sort = b.dataset.s; store.ui('mbSort', sort); draw(); } };
+      if (sw) sw.onchange = e => { sort = e.target.value; store.ui('mbSort', sort); draw(); };
+      const mb = q('#sMbMore');
+      if (mb) mb.onclick = () => { shown += 10; draw(); };
       out.querySelectorAll('.results button[data-i]').forEach(b => b.onclick = () => {
         const r = list[+b.dataset.i];
         Object.assign(s, { title: r.title, artist: r.artist, album: r.album, year: r.year, length: r.length || s.length,
