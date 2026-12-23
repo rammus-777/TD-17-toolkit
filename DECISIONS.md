@@ -3,6 +3,26 @@
 Plain-language reasons behind the Toolkit's design, newest first.
 When something changes, add an entry rather than editing an old one.
 
+## December 2026: MusicBrainz ranks album versions first; Spotify sign-in removed
+
+**Why lookups showed live versions.** In MusicBrainz every performance is
+its own recording (studio take, each concert, each radio session), and
+for many songs the live ones outnumber the album one. Each recording lists
+the releases it's on, with their type (Album, Single, EP, plus Live or
+Compilation) and status (official or bootleg). The lookup now asks for 50
+results and ranks them: studio album versions first, then singles/EPs,
+compilations, live and unofficial ones, oldest first within each, with a
+label on each result and a switch for plain "oldest first". For each
+recording, the album shown is its best release of that kind.
+
+**"Fill details from Spotify" removed.** It needed a Spotify developer app
+and sign-in for details MusicBrainz gives with no setup, so it wasn't
+worth it. What stays from Spotify needs no setup: the link's cover art and
+title (oEmbed), the player, and the Open/Find buttons. (The removed code
+used Authorization Code with PKCE and no scopes, and the single-track
+endpoint; it's in the git history, commit "Songs: details from Spotify",
+if ever wanted.)
+
 ## December 2026: Drum transcription and Editing mode
 
 **ADTOF, converted ourselves.** ADTOF is the state of the art for open
@@ -58,7 +78,7 @@ map, tempo and time signature included, time 0 = start of the recording.
 per second per internet address, shared on mobile data, plus overload at
 peak times). Lookups now retry a few times, further apart each time, and
 point to the MusicBrainz website as a fallback, but Spotify is the main
-source now.
+source now (but see the next entry above: MusicBrainz again).
 
 **Spotify in two levels.** (1) Its public link preview ("oEmbed") gives
 title and cover art with no setup, as soon as a link is pasted. (2) Full

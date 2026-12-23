@@ -25,7 +25,7 @@ import { logPanel, RATINGS } from '../../core/practice.js';
 import { SongPlayer, MIN_RATE, MAX_RATE } from './player.js';
 import { Wave, peaksOf } from './wave.js';
 import { separate, modelReady, hasWebGPU, STEMS, STEM_NAMES, MODEL_MB, MODEL_URL } from './separate.js';
-import { searchRecording } from './lookup.js';
+import { searchRecording, sortResults, KIND_NAMES } from './lookup.js';
 import * as spotify from './spotify.js';
 import { DrumPanel } from './drumedit.js';
 
@@ -791,11 +791,10 @@ function aboutTab(s) {
         <p class="hint">${s.detailsSource ? `Details from <a href="${esc(s.detailsSource.url)}" target="_blank" rel="noopener">${esc(s.detailsSource.label)}</a>${s.detailsSource.edited ? ', edited by you' : ''}.` : 'Typed in by you.'}
           ${s.bpm ? ` Tempo: ${s.bpm} BPM (${esc(s.bpmSource || 'entered')}).` : ' Tempo: tap it or detect it on the Practice tab, or type it here.'}</p>
         <div class="trow">
-          ${sid ? '<button id="sFromSpotify" class="primary">Fill details from Spotify</button>' : ''}
           <button id="sLookup">Look up details (MusicBrainz)</button>
         </div>
         <div id="sResults"></div>
-        <div id="sSpotSetup"></div>
+
       </div>
     </section>
 
@@ -809,7 +808,7 @@ function aboutTab(s) {
         <a class="btnlink" href="https://open.spotify.com/search/${qstr}" target="_blank" rel="noopener">Find on Spotify</a>
       </div>
       <label class="grow">Spotify link <input id="sSpotify" placeholder="Share → Copy song link, then paste it here" value="${esc(s.spotify || '')}"></label>
-      <p class="hint" id="sSpotMsg">${spotify.connected() ? 'Spotify is connected for song details. <button id="sSpotOff" class="linkbtn">Disconnect</button>' : ''}</p>
+      <p class="hint" id="sSpotMsg"></p>
     </section>
 
     <section>
@@ -864,7 +863,6 @@ function aboutTab(s) {
     if (k === 'title') q('h1').textContent = s.title;
   });
   q('#sLookup').onclick = () => lookup(s);
-  const off = q('#sSpotOff'); if (off) off.onclick = () => { spotify.disconnect(); aboutTab(s); };
   q('#sSpotify').onchange = async e => {
     s.spotify = e.target.value.trim();
     const id = spotifyId(s.spotify);
@@ -875,14 +873,7 @@ function aboutTab(s) {
     if (id) s.coverFrom = 'spotify';
     touch(s); aboutTab(s);
   };
-  const fill = q('#sFromSpotify');
-  if (fill) fill.onclick = () => fillFromSpotify(s);
-  const msg = sessionStorage.getItem('spotifyMsg');
-  if (msg) {
-    sessionStorage.removeItem('spotifyMsg');
-    q('#sResults').innerHTML = `<p class="${/connected/.test(msg) ? 'saved' : 'warn'}">${esc(msg)}</p>`;
-    if (/connected/.test(msg) && sid) fillFromSpotify(s);
-  }
+
   q('#sLinks').onclick = e => { const i = e.target.dataset.i; if (i !== undefined) { s.links.splice(+i, 1); touch(s); aboutTab(s); } };
   q('#sLinkAdd').onsubmit = e => {
     e.preventDefault();
@@ -931,54 +922,6 @@ async function drawFiles(s) {
   };
 }
 
-/* ---- details from Spotify (needs the one-time connection; see spotify.js) ---- */
-async function fillFromSpotify(s) {
-  const id = spotifyId(s.spotify), out = q('#sResults');
-  if (!id) return;
-  if (!spotify.connected()) { spotifySetup(s); return; }
-  out.innerHTML = '<p class="hint">Asking Spotify…</p>';
-  try {
-    const t = await spotify.track(id);
-    Object.assign(s, { title: t.title, artist: t.artist, album: t.album, year: t.year, length: t.length || s.length,
-      cover: t.cover || s.cover, coverFrom: 'spotify', detailsSource: { label: 'Spotify', url: t.url } });
-    touch(s); openSong(s, 'about');
-  } catch (err) {
-    if (!q('#sResults')) return;
-    out.innerHTML = `<p class="warn">${esc(err.message)}</p>`;
-    if (!spotify.connected()) spotifySetup(s);
-  }
-}
-
-function spotifySetup(s) {
-  const box = q('#sSpotSetup'); if (!box) return;
-  const uri = spotify.redirectUri();
-  box.innerHTML = `
-    <div class="setup-steps">
-      <h3>Connect Spotify (once)</h3>
-      <p>Spotify only gives full song details to apps that sign in. It's free and takes a couple of minutes, using your Premium account:</p>
-      <ol>
-        <li>Open <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener">developer.spotify.com/dashboard</a>, log in, and choose <b>Create app</b>.</li>
-        <li>Name it anything (e.g. "Drummer's Toolkit") and add a short description.</li>
-        <li>Under <b>Redirect URIs</b>, add exactly this address:
-          <span class="copyrow"><code id="sUri">${esc(uri)}</code> <button id="sUriCopy" type="button">Copy</button></span></li>
-        <li>Tick <b>Web API</b>, agree to the terms, and save.</li>
-        <li>Open the app's <b>Settings</b>, copy its <b>Client ID</b> and paste it here:</li>
-      </ol>
-      <div class="trow">
-        <input id="sClientId" placeholder="Client ID (32 letters and numbers)" value="${esc(spotify.clientId())}" aria-label="Spotify Client ID" autocomplete="off" spellcheck="false">
-        <button id="sConnect" class="primary">Connect Spotify</button>
-      </div>
-      <p class="hint">Spotify will ask you to agree, then bring you back here. The Toolkit asks for no permissions on your account: it can only read public song info. Nothing is shared with anyone else.</p>
-      <p class="warn" id="sConnectMsg"></p>
-    </div>`;
-  q('#sUriCopy').onclick = async () => { try { await navigator.clipboard.writeText(uri); q('#sUriCopy').textContent = 'Copied'; } catch { q('#sUriCopy').textContent = 'Select and copy it'; } };
-  q('#sConnect').onclick = async () => {
-    try { await spotify.connect(q('#sClientId').value, `#songs/${s.id}/about`); }
-    catch (err) { q('#sConnectMsg').textContent = err.message; }
-  };
-  box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-}
-
 async function lookup(s) {
   const out = q('#sResults');
   out.innerHTML = '<p class="hint">Asking MusicBrainz…</p>';
@@ -988,16 +931,26 @@ async function lookup(s) {
       onRetry: (sec, n) => { if (q('#sResults')) out.innerHTML = `<p class="hint">MusicBrainz is busy. Trying again in ${sec} s (attempt ${n + 1} of 4)…</p>`; }
     });
     if (!q('#sResults')) return;
-    out.innerHTML = rs.length ? `<p class="hint">Pick the right one:</p><ul class="results">${rs.map((r, i) => `<li><button data-i="${i}">
-        <b>${esc(r.title)}</b> · ${esc(r.artist)}<br><span class="hint">${esc(r.album || 'single')} ${r.year ? `(${r.year})` : ''} ${r.length ? `· ${fmtTime(r.length)}` : ''}</span></button></li>`).join('')}</ul>`
-      : '<p class="hint">Nothing found. Check the spelling of the title and artist.</p>';
-    out.onclick = e => {
-      const b = e.target.closest('button[data-i]'); if (!b) return;
-      const r = rs[+b.dataset.i];
-      Object.assign(s, { title: r.title, artist: r.artist, album: r.album, year: r.year, length: r.length || s.length,
-        detailsSource: { label: 'MusicBrainz', url: r.url } });
-      touch(s); openSong(s, 'about');
+    let sort = store.ui('mbSort') || 'album';
+    const draw = () => {
+      const list = sortResults(rs, sort);
+      out.innerHTML = list.length ? `
+        <div class="trow resultsbar"><span class="hint">Pick the right one (${list.length}):</span>
+          <div class="seg" id="sMbSort"><button data-s="album" aria-pressed="${sort === 'album'}">Album versions first</button><button data-s="date" aria-pressed="${sort === 'date'}">Oldest first</button></div></div>
+        <ul class="results">${list.map((r, i) => `<li><button data-i="${i}">
+          <b>${esc(r.title)}</b> · ${esc(r.artist)} <span class="kind k-${r.kind}">${KIND_NAMES[r.kind]}</span><br>
+          <span class="hint">${esc(r.album || 'no release listed')}${r.date ? ` · ${esc(r.date)}` : ''}${r.length ? ` · ${fmtTime(r.length)}` : ''}${r.note ? ` · ${esc(r.note)}` : ''}</span></button></li>`).join('')}</ul>`
+        : '<p class="hint">Nothing found. Check the spelling of the title and artist.</p>';
+      const sw = q('#sMbSort');
+      if (sw) sw.onclick = e => { const b = e.target.closest('button[data-s]'); if (b) { sort = b.dataset.s; store.ui('mbSort', sort); draw(); } };
+      out.querySelectorAll('.results button[data-i]').forEach(b => b.onclick = () => {
+        const r = list[+b.dataset.i];
+        Object.assign(s, { title: r.title, artist: r.artist, album: r.album, year: r.year, length: r.length || s.length,
+          detailsSource: { label: 'MusicBrainz', url: r.url } });
+        touch(s); openSong(s, 'about');
+      });
     };
+    draw();
   } catch (err) {
     // Fallback: the MusicBrainz website itself, to look it up by hand.
     const web = `https://musicbrainz.org/search?type=recording&query=${encodeURIComponent(`${s.title} ${s.artist || ''}`.trim())}`;

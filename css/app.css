@@ -305,11 +305,6 @@ textarea{font:inherit;font-size:16px;border:1px solid var(--line);border-radius:
 .cover{float:right;width:120px;height:120px;border-radius:10px;object-fit:cover;margin:0 0 10px 14px}
 .songlist a.hascover{grid-template-columns:56px auto 1fr}
 .songlist a.hascover img{grid-row:span 3;width:56px;height:56px;border-radius:8px;object-fit:cover}
-.setup-steps{background:var(--panel);border-radius:12px;padding:4px 16px 12px;margin-top:12px}
-.setup-steps h3{margin:12px 0 6px}.setup-steps li{margin:6px 0;max-width:70ch}
-.copyrow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:4px}
-.copyrow code{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:4px 8px;overflow-wrap:anywhere}
-#sClientId{flex:1;min-width:220px;font-family:ui-monospace,monospace}
 .linkbtn{border:0;background:none;color:var(--red);text-decoration:underline;padding:0;min-height:auto;font:inherit;cursor:pointer}
 @media(max-width:600px){.cover{width:88px;height:88px}}
 
@@ -328,3 +323,8 @@ textarea{font:inherit;font-size:16px;border:1px solid var(--line);border-radius:
 .selbar .trow{align-items:center;margin:4px 0}
 .selbar .hint{margin:6px 0}
 .dgrid{display:block;width:100%;background:var(--bg);border:1px solid var(--line);border-radius:8px;touch-action:none;cursor:crosshair}
+
+.resultsbar{align-items:center;justify-content:space-between;margin:8px 0}
+.results .kind{font-size:12px;font-weight:700;padding:1px 8px;border-radius:99px;border:1px solid var(--line);margin-left:6px;white-space:nowrap}
+.results .k-album{background:var(--red);border-color:var(--red);color:#fff}
+.results .k-live,.results .k-bootleg{color:var(--mute)}

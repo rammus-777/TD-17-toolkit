@@ -21,12 +21,13 @@ const API = 'https://musicbrainz.org/ws/2/recording';
 const WAITS = [0, 2000, 4000, 8000];
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-/** → [{ id, title, artist, album, year, length (s), url }]
+/** → [{ id, title, artist, album, year, length (s), url, kind, note, rank }], best first
+    (see rank() below). sort: 'album' (album versions first) or 'date' (oldest first).
     onRetry(seconds) is called before each wait, so the screen can say so. */
-export async function searchRecording(title, artist, { onRetry } = {}) {
+export async function searchRecording(title, artist, { onRetry, sort = 'album' } = {}) {
   const q = [`recording:"${title.replace(/"/g, '')}"`, artist ? `artist:"${artist.replace(/"/g, '')}"` : '']
     .filter(Boolean).join(' AND ');
-  const url = `${API}?query=${encodeURIComponent(q)}&fmt=json&limit=10`;
+  const url = `${API}?query=${encodeURIComponent(q)}&fmt=json&limit=50`;
   let res = null, lastProblem = '';
   for (let i = 0; i < WAITS.length; i++) {
     if (WAITS[i]) { onRetry?.(WAITS[i] / 1000, i); await sleep(WAITS[i]); }
@@ -48,17 +49,61 @@ export async function searchRecording(title, artist, { onRetry } = {}) {
     throw new Error(`MusicBrainz answered with an error (${lastProblem}). Try again later, or type the details in yourself.`);
   }
   const data = await res.json();
-  return (data.recordings || []).map(r => {
-    // Prefer the earliest release the recording appears on.
-    const rel = (r.releases || []).slice().sort((x, y) => (x.date || '9999').localeCompare(y.date || '9999'))[0];
-    return {
-      id: r.id,
-      title: r.title,
-      artist: (r['artist-credit'] || []).map(a => a.name + (a.joinphrase || '')).join(''),
-      album: rel?.title || '',
-      year: (r['first-release-date'] || rel?.date || '').slice(0, 4),
-      length: r.length ? Math.round(r.length / 1000) : null,
-      url: `https://musicbrainz.org/recording/${r.id}`
-    };
-  });
+  const out = (data.recordings || []).map(describe);
+  return sortResults(out, sort);
 }
+
+/* WHY LIVE VERSIONS SHOW UP
+   In MusicBrainz every performance is its own "recording": the studio
+   take, each concert, each radio session. Concert recordings are often
+   more numerous than the album one. But each recording lists the releases
+   it's on, and each release says what kind it is ("release group" type:
+   Album / Single / EP, plus extras like Live or Compilation), and whether
+   it's an official release or a bootleg. That's what we rank by. */
+
+const KIND_ORDER = { album: 0, single: 1, ep: 1, compilation: 2, soundtrack: 2, other: 3, live: 4, bootleg: 5 };
+
+function releaseKind(rel) {
+  const rg = rel['release-group'] || {};
+  const extra = (rg['secondary-types'] || []).map(x => x.toLowerCase());
+  if (rel.status && rel.status !== 'Official') return 'bootleg';
+  if (extra.includes('live')) return 'live';
+  if (extra.includes('compilation')) return 'compilation';
+  if (extra.includes('soundtrack')) return 'soundtrack';
+  const type = (rg['primary-type'] || '').toLowerCase();
+  return type === 'album' ? 'album' : type === 'single' ? 'single' : type === 'ep' ? 'ep' : 'other';
+}
+
+function describe(r) {
+  // The recording's best release: an official studio album if it's on one,
+  // otherwise single/EP, compilation, and so on; the earliest of the best kind.
+  const rels = (r.releases || []).map(rel => ({ rel, kind: releaseKind(rel) }));
+  rels.sort((x, y) => KIND_ORDER[x.kind] - KIND_ORDER[y.kind] || (x.rel.date || '9999').localeCompare(y.rel.date || '9999'));
+  const best = rels[0];
+  // A recording's own note ("live, 2000-12-07: …") also marks live versions.
+  const note = r.disambiguation || '';
+  let kind = best?.kind || 'other';
+  if (/\blive\b|session|demo|rehearsal|remix/i.test(note) && KIND_ORDER[kind] < KIND_ORDER.live) kind = 'live';
+  // The date of the release shown (the album's), else the recording's first release.
+  const date = best?.rel.date || r['first-release-date'] || '';
+  return {
+    id: r.id,
+    title: r.title,
+    artist: (r['artist-credit'] || []).map(a => a.name + (a.joinphrase || '')).join(''),
+    album: best?.rel.title || '',
+    year: date.slice(0, 4),
+    date,
+    length: r.length ? Math.round(r.length / 1000) : null,
+    kind, note,
+    url: `https://musicbrainz.org/recording/${r.id}`
+  };
+}
+
+/** 'album': studio album versions first, then singles/EPs, compilations,
+    live and bootlegs; oldest first within each. 'date': oldest first. */
+export function sortResults(list, sort = 'album') {
+  const byDate = (x, y) => (x.date || '9999').localeCompare(y.date || '9999');
+  return list.slice().sort(sort === 'date' ? byDate : (x, y) => KIND_ORDER[x.kind] - KIND_ORDER[y.kind] || byDate(x, y));
+}
+
+export const KIND_NAMES = { album: 'Studio album', single: 'Single', ep: 'EP', compilation: 'Compilation', soundtrack: 'Soundtrack', other: 'Other release', live: 'Live', bootleg: 'Unofficial' };
