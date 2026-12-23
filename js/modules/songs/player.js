@@ -12,12 +12,14 @@
    After it, a "splitter" separates the pairs again so each stem gets its
    own volume knob (mute, solo, drumless …) without touching the audio.
 
-   THE CLICK FOLLOWS THE SONG
+   THE CLICK FOLLOWS THE SONG (when "Click with the song" is on)
    With the song's BPM and first beat known, every point in the song has a
    beat number: beat = (seconds − firstBeat) × BPM ÷ 60. On Play we tell
    the shared clock (transport.js) "at this moment we're at beat X, at
    this tempo", so the metronome's clicks land on the song's beats, at any
    speed. Changing the tempo in the bottom bar changes the song's speed.
+   With the click off, the song plays on its own: the metronome in the
+   bottom bar, if running, keeps its own tempo and isn't touched.
 
    LOOPS
    The stretcher loops a section by itself. If the section is a whole
@@ -103,9 +105,10 @@ export class SongPlayer extends EventTarget {
     const ctx = audio.ensure(); await ctx.resume();
     if (from >= this.duration - 0.05) from = this.loop.on ? this.loop.a : 0;
     if (this.loop.on && (from < this.loop.a || from >= this.loop.b)) from = this.loop.a;
-    // Use the shared clock when there's a click or count-in to play, or
-    // when the metronome is already running (so it lines up with the song).
-    const useClock = !!this.beat && (this.click || this.countIn || this.wantClock || this.app.transport.running);
+    // Use the shared clock only when the song needs it: a click or count-in
+    // to play, or a transcription playing along. Otherwise the song plays on
+    // its own and a running metronome carries on independently.
+    const useClock = !!this.beat && (this.click || this.countIn || this.wantClock);
     const countSec = useClock && this.countIn ? this.beat.beatsPerBar * 60 / (this.beat.bpm * this.rate) : 0;
     const t0 = ctx.currentTime + LEAD + countSec;
     this._applyLoop();
@@ -136,7 +139,7 @@ export class SongPlayer extends EventTarget {
     this.node.schedule({ output: t, input: sec, rate: this.rate });
     this.anchor = { out: t, in: sec };
     this._planWrap();
-    if (this.startedClock || this.app.transport.running) this._alignClock(t, sec);
+    if (this.usedClock) this._alignClock(t, sec);
   }
 
   setRate(r) {
@@ -148,7 +151,7 @@ export class SongPlayer extends EventTarget {
       this.anchor = { out: t, in: pos };
       this.rate = r;
       this._planWrap();
-      if (this.app.transport.running && this.beat) this._alignClock(t, pos);
+      if (this.usedClock) this._alignClock(t, pos);
     } else this.rate = r;
     this.dispatchEvent(new Event('rate'));
   }
@@ -193,7 +196,7 @@ export class SongPlayer extends EventTarget {
   // Tempo changed in the bottom bar while the song plays with the click:
   // follow it by changing the song's speed.
   _tempoFromBar() {
-    if (this._settingTempo || !this.playing || !this.beat || !this.app.transport.running) return;
+    if (this._settingTempo || !this.playing || !this.beat || !this.usedClock || !this.app.transport.running) return;
     this.setRate(this.app.transport.bpm / this.beat.bpm);
   }
 
@@ -216,7 +219,7 @@ export class SongPlayer extends EventTarget {
     // About to repeat the loop: keep the click's bar position right.
     if (now + 0.15 >= this.nextWrap) {
       const { a, b } = this.loop, tw = this.nextWrap;
-      if (this.beat && this.app.transport.running) {
+      if (this.beat && this.usedClock) {
         const beats = (b - a) * this.beat.bpm / 60;
         if (Math.abs(beats - Math.round(beats)) < 0.02) this.app.transport.relabel(Math.round(beats));
         else this.app.transport.align(tw, this.beatOf(a));

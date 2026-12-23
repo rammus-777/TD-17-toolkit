@@ -264,7 +264,8 @@ async function practiceTab(s) {
     <section class="tempo">
       <h2>Tempo and beats</h2>
       <div class="trow">
-        <label>BPM <input type="number" id="sBpm" min="30" max="300" step="0.1" value="${s.bpm || ''}" placeholder="?"></label>
+        <label>BPM <input type="number" id="sBpm" min="20" max="400" step="0.1" inputmode="decimal" value="${s.bpm || ''}" placeholder="?"></label>
+        <button id="sBpmSave" class="primary" disabled>Save</button>
         <button id="sHalf" title="Half the tempo">÷2</button><button id="sDouble" title="Double the tempo">×2</button>
         <button id="sTap">Tap</button>
         <button id="sDetect">Detect from audio</button>
@@ -299,8 +300,10 @@ async function practiceTab(s) {
   player.beat = beatInfo(s);
   player.rate = s.rate || 1;
   player.loop = s.loop?.b > s.loop?.a ? { on: !!s.loop.on, a: s.loop.a, b: s.loop.b } : { on: false, a: 0, b: 0 };
-  player.click = !!s.bpm && store.ui('songClick') !== false;
-  player.countIn = store.settings.countIn;
+  // The click plays with the song only when "Click with the song" is ticked
+  // (off by default): otherwise the song and the metronome are independent.
+  player.click = !!s.bpm && store.ui('songClick') === true;
+  player.countIn = store.ui('songCountIn') === true;      // the song's own count-in setting (off unless chosen)
   player.setVolume(store.settings.songVolume ?? 0.9);
   wave = new Wave(q('#sWave'), {
     onSeek: sec => player.seek(sec),
@@ -398,8 +401,8 @@ function bindPlayer(s) {
   showLoop(s);
   // Click
   q('#sClick').checked = player.click; q('#sCountIn').checked = player.countIn;
-  on('#sClick', 'onchange', e => { player.click = e.target.checked; store.ui('songClick', e.target.checked); if (player.playing) { player.pause(); player.play(); } });
-  on('#sCountIn', 'onchange', e => { player.countIn = e.target.checked; store.set('countIn', e.target.checked); });
+  on('#sClick', 'onchange', e => { player.click = e.target.checked; store.ui('songClick', e.target.checked); showClickHint(s); if (player.playing) { player.pause(); player.play(); } });
+  on('#sCountIn', 'onchange', e => { player.countIn = e.target.checked; store.ui('songCountIn', e.target.checked); });
   showClickHint(s);
   // Volume
   q('#sVol').value = Math.round((store.settings.songVolume ?? 0.9) * 100);
@@ -421,7 +424,9 @@ function showRate(s) {
 function showClickHint(s) {
   const x = q('#sClickHint'); if (!x) return;
   q('#sClick').disabled = q('#sCountIn').disabled = !s.bpm;
-  x.textContent = s.bpm ? 'The click follows the song at any speed. The tempo +/− in the bottom bar changes the song\'s speed too.' : 'Needs the song\'s BPM (below).';
+  x.textContent = !s.bpm ? 'Needs the song\'s BPM (below).'
+    : player?.click ? 'The click follows the song at any speed, and the tempo +/− in the bottom bar changes the song\'s speed.'
+    : 'Off: the song and the metronome in the bottom bar play separately. Tick it to lock the click to the song.';
 }
 
 /* ---- loops ---- */
@@ -676,10 +681,29 @@ function setupTempo(s) {
   const setBpm = (v, src) => {
     s.bpm = v ? Math.round(v * 10) / 10 : null; s.bpmSource = src;
     q('#sBpm').value = s.bpm || '';
-    if (s.bpm && store.ui('songClick') !== false && player) player.click = true;
+    q('#sBpmSave').disabled = true;
     changed();
   };
-  q('#sBpm').onchange = e => setBpm(+e.target.value || null, 'entered');
+  // Typing doesn't change anything until Save (or Enter): the song keeps
+  // playing as it was while you try numbers.
+  const bpmIn = q('#sBpm'), bpmSave = q('#sBpmSave');
+  const dirty = () => {
+    const v = bpmIn.value.trim() === '' ? null : Math.round(parseFloat(bpmIn.value) * 10) / 10;
+    const same = v === (s.bpm || null);
+    bpmSave.disabled = same;
+    if (!same) q('#sBpmSrc').textContent = 'Not saved yet: press Save.';
+    else showSrc();
+  };
+  bpmIn.oninput = dirty;
+  const saveBpm = () => {
+    const v = parseFloat(bpmIn.value);
+    if (bpmIn.value.trim() !== '' && !(v >= 20 && v <= 400)) { q('#sBpmSrc').textContent = 'Enter a tempo between 20 and 400 BPM.'; return; }
+    setBpm(bpmIn.value.trim() === '' ? null : v, 'entered');
+    bpmSave.disabled = true;
+    q('#sBpmSrc').textContent = s.bpm ? `Saved: ${s.bpm} BPM. Tick "Click with the song" above to hear the click locked to it.` : 'Tempo cleared.';
+  };
+  bpmSave.onclick = saveBpm;
+  bpmIn.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); saveBpm(); } };
   q('#sHalf').onclick = () => s.bpm && setBpm(s.bpm / 2, (s.bpmSource || 'entered') + ', halved');
   q('#sDouble').onclick = () => s.bpm && setBpm(s.bpm * 2, (s.bpmSource || 'entered') + ', doubled');
   q('#sMeter').onchange = e => { s.meter = e.target.value.split('/').map(Number); changed(); };
