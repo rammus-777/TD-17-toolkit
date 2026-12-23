@@ -328,3 +328,7 @@ textarea{font:inherit;font-size:16px;border:1px solid var(--line);border-radius:
 .results .kind{font-size:12px;font-weight:700;padding:1px 8px;border-radius:99px;border:1px solid var(--line);margin-left:6px;white-space:nowrap}
 .results .k-album{background:var(--red);border-color:var(--red);color:#fff}
 .results .k-live,.results .k-bootleg{color:var(--mute)}
+
+/* Disabled buttons look disabled (e.g. the BPM "Save" once nothing is left
+   to save), so it's clear at a glance that there's nothing to do. */
+button:disabled { opacity: .45; cursor: not-allowed; }
