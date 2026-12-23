@@ -71,7 +71,7 @@ export class SongPlayer extends EventTarget {
     const split = ctx.createChannelSplitter(2 * n);
     this.node.connect(split);
     this.out = ctx.createGain();
-    this.out.gain.value = this._vol ?? 0.9;
+    this.out.gain.value = this.muted ? 0 : this._vol ?? 0.9;
     this.out.connect(audio.master);
     this.gains = {};
     tracks.forEach((t, i) => {
@@ -87,7 +87,15 @@ export class SongPlayer extends EventTarget {
   }
 
   setGain(name, g) { if (this.gains[name]) this.gains[name].gain.setTargetAtTime(g, audio.now, 0.02); }
-  setVolume(v) { this._vol = v; if (this.out) this.out.gain.setTargetAtTime(v, audio.now, 0.02); }
+  setVolume(v) { this._vol = v; if (this.out && !this.muted) this.out.gain.setTargetAtTime(v, audio.now, 0.02); }
+  // Silences the song without stopping it. The drum transcription's own Play
+  // button uses this to play the transcription alone: the song still runs
+  // underneath, so position, speed, loops and the click all keep working
+  // exactly as they do with the song audible.
+  setMuted(m) {
+    this.muted = !!m;
+    if (this.out) this.out.gain.setTargetAtTime(this.muted ? 0 : this._vol ?? 0.9, audio.now, 0.01);
+  }
 
   /** Where the song is (seconds) at audio time t (default: now). */
   position(t = audio.now) {

@@ -60,6 +60,16 @@ export class DrumPanel {
     this.job = null;
     this.key = `${this.song.id}:drums`;
     this._raf = 0;
+    // Playing the transcription on its own ("solo"): the song plays muted
+    // underneath, which keeps everything in step (see player.setMuted).
+    // When playback stops for any reason, put things back as they were.
+    this.solo = false;
+    this._onState = () => {
+      if (!this.player.playing && this.solo) this.endSolo();
+      const b = this.box.querySelector('#dPlayBtn');
+      if (b) { b.textContent = this.player.playing ? '❚❚ Pause' : '▶ Play'; b.classList.toggle('on', this.player.playing); }
+    };
+    this.player.addEventListener('state', this._onState);
     this.load();
   }
 
@@ -110,7 +120,28 @@ export class DrumPanel {
     this.sel.clear(); this.save(); this.draw();
   }
 
+  /** The panel's Play button: the song and transcription together when
+   *  "Play it with the song" is ticked, otherwise the transcription alone. */
+  togglePlay() {
+    const p = this.player;
+    if (p.playing) { p.pause(); return; }
+    if (!this.layer.on) {
+      this.solo = true;
+      this.layer.on = true; p.wantClock = true; p.setMuted(true);
+    }
+    p.play();
+  }
+
+  endSolo() {
+    this.solo = false;
+    const withSong = !!this.box.querySelector('#dPlay')?.checked;
+    this.layer.on = withSong; this.player.wantClock = withSong;
+    this.player.setMuted(false);
+  }
+
   dispose() {
+    this.player.removeEventListener('state', this._onState);
+    if (this.solo) this.endSolo();
     cancelAnimationFrame(this._raf);
     this.job?.terminate();
     this.layer.on = false; this.layer.score = null;
@@ -148,6 +179,7 @@ export class DrumPanel {
       <h2>Drum transcription</h2>
       ${this.notice ? `<p class="hint">${esc(this.notice)}</p>` : ''}
       <div class="trow dtop">
+        <button id="dPlayBtn" class="dplay ${this.player.playing ? 'on' : ''}">${this.player.playing ? '❚❚ Pause' : '▶ Play'}</button>
         <label class="chk"><input type="checkbox" id="dPlay" ${this.layer.on ? 'checked' : ''}> Play it with the song</label>
         <label class="chk"><input type="checkbox" id="dFollow" ${this.follow ? 'checked' : ''}> Follow playback</label>
         <button id="dEditBtn" class="${this.editing ? 'on' : ''}" aria-pressed="${this.editing}">${this.editing ? 'Done editing' : 'Editing mode'}</button>
@@ -187,7 +219,13 @@ export class DrumPanel {
       </div>
       <p class="hint credit">Transcribed with ADTOF (M. Zehren, M. Alunno, P. Bientinesi), PyTorch port by X. Riley. CC BY-NC-SA 4.0: free for personal, non-commercial use.</p>`;
     const $ = id => this.box.querySelector('#' + id);
-    $('dPlay').onchange = e => { this.layer.on = e.target.checked; this.player.wantClock = e.target.checked; if (this.player.playing) { this.player.pause(); this.player.play(); } };
+    $('dPlayBtn').onclick = () => this.togglePlay();
+    $('dPlay').onchange = e => {
+      // Ticked while the transcription plays alone: just bring the song in.
+      if (this.solo && e.target.checked) { this.solo = false; this.player.setMuted(false); return; }
+      this.layer.on = e.target.checked; this.player.wantClock = e.target.checked;
+      if (this.player.playing) { this.player.pause(); this.player.play(); }
+    };
     $('dFollow').onchange = e => { this.follow = e.target.checked; };
     $('dEditBtn').onclick = () => { this.editing = !this.editing; this.render(); };
     $('dMidi').onclick = () => saveBlob(ds.toMidi(this.score, `${s.title} - drums`), fileName(`${s.title} - drums.mid`));
