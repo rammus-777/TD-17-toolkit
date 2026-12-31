@@ -22,3 +22,16 @@ International (CC BY-NC-SA 4.0), https://creativecommons.org/licenses/by-nc-sa/4
 In short: credit the authors, don't use it commercially, and share any
 changes to these files under the same licence. The Drummer's Toolkit is a
 personal, non-commercial project.
+
+----------------------------------------------------------------------
+drums-cnn.onnx, drums-rnn.onnx
+
+Adapted from the ADTOF model above by training it further (tools/train/),
+so they carry the same license, CC BY-NC-SA 4.0: credit, non-commercial
+use only, share changes under the same license. Trained with:
+
+- E-GMD, the Expanded Groove MIDI Dataset. L. Callender, C. Hawthorne and
+  J. Engel, "Improving Perceptual Quality of Drum Transcription with the
+  Expanded Groove MIDI Dataset", 2020. CC BY 4.0.
+- MDB Drums. C. Southall, C. Wu, A. Lerch and
+  J. Hockman, ISMIR 2017. CC BY-NC-SA 4.0.

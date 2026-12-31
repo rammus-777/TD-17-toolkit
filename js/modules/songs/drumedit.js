@@ -43,6 +43,8 @@ import * as ds from './drumscore.js';
 
 const RING_CHOICES = [[null, 'Let ring'], [0.25, '1/16 note'], [0.5, '1/8 note'], [1, '1 beat'], [2, '2 beats'], [4, '4 beats']];
 const UNDO_MAX = 100;
+// The Latin percussion listener isn't good enough yet, so its tick box is hidden.
+const LATIN_READY = false;
 
 export class DrumPanel {
   /** box: the panel's element. ctx: { song, app, player, onChange(), wave } */
@@ -256,7 +258,8 @@ export class DrumPanel {
   /* Listening for Latin percussion is a choice per song, off by default:
      on a song without any, it could mistake toms for congas. */
   latinBox() {
-    return `<label class="chk"><input type="checkbox" id="dLatin" ${this.song.latin ? 'checked' : ''}> This song has Latin percussion (experimental)</label>`;
+    if (!LATIN_READY) return '';
+    return `<label class="chk latin"><input type="checkbox" id="dLatin" ${this.song.latin ? 'checked' : ''}> This song has Latin percussion (experimental)</label>`;
   }
   bindLatin() {
     const c = this.box.querySelector('#dLatin');
@@ -646,7 +649,7 @@ export class DrumPanel {
         };
         worker.onerror = e => fail(new Error(e.message || 'the transcriber stopped unexpectedly'));
         const [L, R] = channels.map(c => new Float32Array(c));
-        worker.postMessage({ left: L, right: R, latin: !!s.latin }, [L.buffer, R.buffer]);
+        worker.postMessage({ left: L, right: R, latin: LATIN_READY && !!s.latin }, [L.buffer, R.buffer]);
       });
       worker.terminate(); this.job = null;
       let hits = result.hits.map(h => ({ ...h, t: h.t + shift }));

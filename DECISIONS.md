@@ -3,6 +3,49 @@
 Plain-language reasons behind the Toolkit's design, newest first.
 When something changes, add an entry rather than editing an old one.
 
+## December 2026: Hearing 13 drums, and Latin percussion sounds
+
+**Two models are better than one.** ADTOF only knows five broad sounds.
+No ready-made model with more drums was small enough for a phone, so we
+trained ADTOF further on E-GMD, 24 hours of a Roland TD-17 with exact MIDI,
+then on MDB Drums, 23 real recordings annotated by hand. The new model is
+good at WHICH drum; the original is still steadier on WHEN, especially for
+cymbals. So both run and their answers are mixed, 60/40. On real drums the
+right drum at the right time went from 68% to 86% (F-measure); on TD-17
+recordings from 67% to 91%. Full results and the training scripts are in
+`tools/train/`.
+
+**One drum per family at a time.** Open, closed and pedal hi-hat can't
+sound at once, so only the likeliest is kept; same for the snare family,
+the toms, and ride/ride bell. Otherwise one hit often appeared twice.
+The cost: two toms hit together come out as one.
+
+**Ghost notes use two clues,** the model's guess at hardness and the plain
+loudness, because together they beat either alone. Ghosts are only marked
+on the snare and hand drums; on hi-hat it cluttered the page.
+
+**Latin percussion can be played and written, but not heard yet.** We
+trained a listener for it on computer-assembled music, because we found no
+free annotated recordings of the real thing. It failed a simple test: it
+missed every clave and took low congas for high ones. So it's switched off
+(`LATIN_READY` in `drumedit.js`) and its model isn't published. When it is
+on, it will be a tick box per song, because it imagines percussion in songs
+that have none.
+
+**Percussion sounds are recordings** (FluidR3 GM, MIT license), unlike the
+synthesized kits: slaps and scrapes are too hard to fake. 0.4 MB in all.
+
+**Percussion gets its own staff with a key,** and a short code under each
+note. There's no single standard for placing all these instruments, so the
+page explains itself rather than assuming one. The line choices are ours.
+
+**Side stick is now a plain x on the snare's space, rimshot a slashed
+notehead,** the usual percussion key. (Side stick was a circled x, which
+the rudiments use for a backstick.)
+
+**MIDI:** percussion uses the General MIDI notes. The timbale shell has
+none, so it's saved as side stick (37).
+
 ## December 2026: Sounds section and custom kits
 
 **A kit is a recipe, with two adjustments per sound.** Every kit is fully

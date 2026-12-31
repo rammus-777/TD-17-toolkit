@@ -56,21 +56,28 @@ export const secOfBeat = (score, b) => score.offset + b * 60 / score.bpm;
 
 /**
  * Hits from the transcriber → a new score on the song's grid.
- * Each hit: { t: seconds, s: sound, vel: how hard, 0–1 }.
+ * Each hit: { t: seconds, s: sound, vel: how hard (the model's guess, 0–1),
+ * loud: how loud the recording is at that moment }.
  */
 export function fromHits(hits, { bpm, offset, meter }) {
   const score = { v: 1, bpm, offset, meter: meter || [4, 4], feel: {}, notes: [], made: Date.now() };
   /* Accents and ghost notes are relative: a ghost note is quiet compared
      with THIS song's usual snare hit, not with some fixed level. So find
      each sound's middle (median) hardness first. Snare and rimshot share
-     one, since they're the same drum. */
+     one, since they're the same drum.
+     For the snare, two clues are combined: the model's guess, which can
+     pick one drum out of several, and the plain loudness, which is more
+     sensitive. Together they found ghost notes better than either alone
+     on hand-annotated recordings. For the rest only the guess is used: a
+     hi-hat isn't loud just because a kick landed on the same beat. */
   const family = s => s === 'rimshot' ? 'snare' : s;
   const all = {}, mid = {};
-  for (const h of hits) (all[family(h.s)] ||= []).push(h.vel);
+  const hard = h => family(h.s) === 'snare' ? h.vel * Math.sqrt(h.loud) : h.vel;
+  for (const h of hits) (all[family(h.s)] ||= []).push(hard(h));
   for (const k in all) { const l = all[k].sort((x, y) => x - y); mid[k] = l[Math.floor(l.length / 2)]; }
   let id = 1;
   for (const h of hits) {
-    const rel = h.vel / mid[family(h.s)];
+    const rel = hard(h) / mid[family(h.s)];
     const p = r6(beatOfSec(score, h.t));
     score.notes.push({
       id: id++, s: h.s, t: h.t, p, b: p,
@@ -82,8 +89,8 @@ export function fromHits(hits, { bpm, offset, meter }) {
   return score;
 }
 // How far from the middle counts as an accent or a ghost note.
-const ACCENT = 1.45, GHOST = 0.55;
-const CAN_GHOST = new Set(['snare', 'hihat', 'congaHigh', 'congaLow', 'bongoHigh', 'bongoLow']);
+const ACCENT = 1.45, GHOST = 0.6;
+const CAN_GHOST = new Set(['snare', 'congaHigh', 'congaLow', 'bongoHigh', 'bongoLow']);
 
 /* =====================================================================
    SNAPPING

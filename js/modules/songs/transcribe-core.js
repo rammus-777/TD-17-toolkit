@@ -44,16 +44,38 @@ const BROAD = [0, 1, 1, 3, 3, 3, 2, 2, 2, 4, 4, 4, 1];
    recordings of real drums. */
 export const DRUM_SETS = [
   { of: [0], min: 0.36 },              // kick
-  { of: [1, 12, 2], min: 0.26 },       // snare, rimshot, side stick
-  { of: [3, 4, 5], min: 0.30 },        // hi-hat: closed, open, pedal
+  { of: [1, 12, 2], min: 0.24 },       // snare, rimshot, side stick
+  { of: [3, 4, 5], min: 0.32 },        // hi-hat: closed, open, pedal
   { of: [6, 7, 8], min: 0.40 },        // toms
   { of: [9], min: 0.28 },              // crash
-  { of: [10, 11], min: 0.30 }          // ride, ride bell
+  { of: [10, 11], min: 0.28 }          // ride, ride bell
 ];
+// How much to trust each drum when choosing between them (1 unless listed).
+// The model calls out the ride bell too often, so it needs a stronger case.
+export const TRUST = { 11: 0.75 };
+
+/* The Latin percussion model's 16 outputs, and which compete. Maracas,
+   cabasa and shaker sound too alike to tell apart, so they share one
+   output; so do the two wood blocks, long and short güiro, and open and
+   muted triangle. Change them in Editing mode. */
+export const LATIN = ['congaSlap', 'congaHigh', 'congaLow', 'bongoHigh', 'bongoLow', 'timbaleHigh', 'timbaleLow',
+  'cowbell', 'agogoHigh', 'agogoLow', 'claves', 'woodblockHigh', 'guiroShort', 'shaker', 'tambourine', 'triangle'];
+export const LATIN_SETS = [[0, 1, 2], [3, 4], [5, 6], [7], [8, 9], [10], [11], [12], [13], [14], [15]].map(of => ({ of, min: 0.4 }));
+/* The drum models have never heard of congas, so they call them toms (and a
+   cowbell a ride bell). Where a percussion hit lands on the same moment as
+   one of these, the drum hit is dropped. */
+const LOOKALIKE = {};
+for (const s of ['congaSlap', 'congaHigh', 'congaLow', 'bongoHigh', 'bongoLow', 'timbaleHigh', 'timbaleLow']) LOOKALIKE[s] = ['tomHigh', 'tomMid', 'tomFloor', 'sideStick'];
+for (const s of ['cowbell', 'agogoHigh', 'agogoLow', 'claves', 'woodblockHigh']) LOOKALIKE[s] = ['rideBell', 'sideStick', 'tomHigh'];
+/** Kit hits + percussion hits → one list, without the mistaken doubles. */
+export function merge(kit, latin) {
+  const kept = kit.filter(k => !latin.some(p => Math.abs(p.t - k.t) <= 0.03 && LOOKALIKE[p.s]?.includes(k.s)));
+  return [...kept, ...latin].sort((a, b) => a.t - b.t);
+}
 
 /**
- * Combine the two models. For each broad sound, take the average of what
- * ADTOF and the detailed model say, and share it out between that sound's
+ * Combine the two models. For each broad sound, take a weighted average of what
+ * ADTOF (40%) and the detailed model (60%) say, and share it out between that sound's
  * drums the way the detailed model does. `broad` is [frames x 5], `fine`
  * is [frames x 13] and is changed in place.
  */
@@ -64,7 +86,7 @@ export function blend(broad, fine, frames) {
     for (let c = 0; c < n; c++) top[BROAD[c]] = Math.max(top[BROAD[c]], fine[f * n + c]);
     for (let c = 0; c < n; c++) {
       const g = BROAD[c];
-      fine[f * n + c] *= (0.5 * top[g] + 0.5 * broad[f * 5 + g]) / Math.max(top[g], 1e-3);
+      fine[f * n + c] *= (0.6 * top[g] + 0.4 * broad[f * 5 + g]) / Math.max(top[g], 1e-3);
     }
   }
   return fine;
@@ -74,7 +96,7 @@ export function blend(broad, fine, frames) {
  * Likelihood curves [frames x width] → hits [{ t, c, strength }], where c is
  * the output number. `sets` as DRUM_SETS above.
  */
-export function decode(act, frames, width, sets) {
+export function decode(act, frames, width, sets, trust = {}) {
   const hits = [];
   for (const { of, min } of sets) {
     // The set's curve: whichever of its drums is likeliest at each moment.
@@ -84,7 +106,7 @@ export function decode(act, frames, width, sets) {
       // Which drum: the likeliest within 10 ms either side of the peak.
       const f0 = Math.round(p.t * FPS); let best = of[0], bv = -1;
       for (const c of of) for (let f = Math.max(0, f0 - 1); f <= Math.min(frames - 1, f0 + 1); f++) {
-        const v = act[f * width + c]; if (v > bv) { bv = v; best = c; }
+        const v = act[f * width + c] * (trust[c] ?? 1); if (v > bv) { bv = v; best = c; }
       }
       hits.push({ t: p.t, c: best, strength: p.strength });
     }

@@ -15,13 +15,14 @@
    in:  { left, right, latin }               the drums stem at 44.1 kHz;
                                              latin: also look for percussion
    out: { type: 'progress', done }           0…1, repeatedly
-        { type: 'result', hits: [{ t, s, strength, vel }], seconds }
-              t seconds, s a sound from kit.js, vel how hard (0…1)
+        { type: 'result', hits: [{ t, s, strength, vel, loud }], seconds }
+              t seconds, s a sound from kit.js, vel how hard (the
+              model's guess, 0…1), loud the recording's level there
         { type: 'error', message }
    ===================================================================== */
 
 import * as ort from '../../../vendor/ort/ort.min.mjs';
-import { features, blend, decode, DRUMS, DRUM_SETS, LATIN, LATIN_SETS, N_BANDS } from './transcribe-core.js';
+import { features, blend, decode, merge, DRUMS, DRUM_SETS, TRUST, LATIN, LATIN_SETS, N_BANDS, RATE } from './transcribe-core.js';
 
 ort.env.wasm.wasmPaths = new URL('../../../vendor/ort/', import.meta.url).href;
 ort.env.wasm.numThreads = 1;
@@ -29,6 +30,13 @@ const MODELS = new URL('../../../models/', import.meta.url).href;
 const PIECE = 1000, OVERLAP = 8;     // frames per piece (10 s), and the context either side
 
 const post = m => self.postMessage(m);
+
+/** The loudest sample from 5 ms before a hit to 40 ms after it. */
+function peakAt(mono, t) {
+  const i = Math.round(t * RATE); let m = 0;
+  for (let k = Math.max(0, i - 220); k < Math.min(mono.length, i + 0.04 * RATE); k++) m = Math.max(m, Math.abs(mono[k]));
+  return Math.max(m, 1e-4);
+}
 
 /** Run one model over the whole song. Returns its outputs by name. */
 async function listen(name, spec, frames, onProgress) {
@@ -67,13 +75,12 @@ self.onmessage = async e => {
     }
 
     // 3. Hits. `hardness` is the detailed model's 0…1 guess at each drum's force.
-    const collect = (act, hard, list, sets) => decode(act, frames, list.length, sets).map(h => {
+    const collect = (act, hard, list, sets, trust) => decode(act, frames, list.length, sets, trust).map(h => {
       const f = Math.round(h.t * 100) * list.length + h.c;
-      return { t: h.t, s: list[h.c], strength: h.strength, vel: Math.max(0.05, Math.min(1, hard[f])) };
+      return { t: h.t, s: list[h.c], strength: h.strength, vel: Math.max(0.05, Math.min(1, hard[f])), loud: peakAt(mono, h.t) };
     });
-    let hits = collect(blend(out.adtof.activations, out.drums.activations, frames), out.drums.hardness, DRUMS, DRUM_SETS);
-    if (latin) hits = hits.concat(collect(out.latin.activations, out.latin.hardness, LATIN, LATIN_SETS));
-    hits.sort((a, b) => a.t - b.t);
+    let hits = collect(blend(out.adtof.activations, out.drums.activations, frames), out.drums.hardness, DRUMS, DRUM_SETS, TRUST);
+    if (latin) hits = merge(hits, collect(out.latin.activations, out.latin.hardness, LATIN, LATIN_SETS));
     post({ type: 'result', hits, seconds: (performance.now() - t0) / 1000 });
   } catch (err) {
     post({ type: 'error', message: err?.message || String(err) });
