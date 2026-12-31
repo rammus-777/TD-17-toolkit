@@ -43,7 +43,6 @@ export const FEELS = {
 };
 export const FEEL_ORDER = [4, 3, 6, 8];
 
-const CLASS_TO_SOUND = ['kick', 'snare', 'tomMid', 'hihat', 'crash'];
 const r6 = x => Math.round(x * 1e6) / 1e6;
 
 export const beatsPerBar = meter => meter[0] * 4 / meter[1];
@@ -55,39 +54,36 @@ export const secOfBeat = (score, b) => score.offset + b * 60 / score.bpm;
    FROM HITS TO A SCORE
    ===================================================================== */
 
-/** hits from the transcriber → a new score on the song's grid. */
+/**
+ * Hits from the transcriber → a new score on the song's grid.
+ * Each hit: { t: seconds, s: sound, vel: how hard, 0–1 }.
+ */
 export function fromHits(hits, { bpm, offset, meter }) {
   const score = { v: 1, bpm, offset, meter: meter || [4, 4], feel: {}, notes: [], made: Date.now() };
-  // Loudness → accents and ghost notes, relative to each sound's typical level.
-  const med = {};
-  for (let c = 0; c < 5; c++) {
-    const l = hits.filter(h => h.cls === c).map(h => h.loud).sort((a, b) => a - b);
-    med[c] = l.length ? l[Math.floor(l.length / 2)] : 1;
-  }
-  // Toms: split by pitch into up to three drums (high, mid, floor).
-  const tomOf = tomSplitter(hits.filter(h => h.cls === 2).map(h => h.pitch));
+  /* Accents and ghost notes are relative: a ghost note is quiet compared
+     with THIS song's usual snare hit, not with some fixed level. So find
+     each sound's middle (median) hardness first. Snare and rimshot share
+     one, since they're the same drum. */
+  const family = s => s === 'rimshot' ? 'snare' : s;
+  const all = {}, mid = {};
+  for (const h of hits) (all[family(h.s)] ||= []).push(h.vel);
+  for (const k in all) { const l = all[k].sort((x, y) => x - y); mid[k] = l[Math.floor(l.length / 2)]; }
   let id = 1;
   for (const h of hits) {
-    const rel = h.loud / (med[h.cls] || 1);
-    const s = h.cls === 2 ? tomOf(h.pitch) : CLASS_TO_SOUND[h.cls];
+    const rel = h.vel / mid[family(h.s)];
     const p = r6(beatOfSec(score, h.t));
     score.notes.push({
-      id: id++, s, t: h.t, p, b: p,
+      id: id++, s: h.s, t: h.t, p, b: p,
       v: Math.max(0.2, Math.min(1, 0.75 * rel)),
-      d: rel > 1.55 ? 'accent' : (rel < 0.45 && (s === 'snare' || s === 'hihat')) ? 'ghost' : undefined
+      d: rel > ACCENT ? 'accent' : rel < GHOST && CAN_GHOST.has(h.s) ? 'ghost' : undefined
     });
   }
   snapAll(score);
   return score;
 }
-
-// Group tom hits into high / mid / floor by pitch, if they really differ.
-function tomSplitter(pitches) {
-  const ps = pitches.filter(x => x != null).sort((a, b) => a - b);
-  if (ps.length < 4 || ps[ps.length - 1] - ps[0] < 3) return () => 'tomMid';
-  const lo = ps[Math.floor(ps.length / 3)], hi = ps[Math.floor(ps.length * 2 / 3)];
-  return p => p == null ? 'tomMid' : p <= lo ? 'tomFloor' : p >= hi ? 'tomHigh' : 'tomMid';
-}
+// How far from the middle counts as an accent or a ghost note.
+const ACCENT = 1.45, GHOST = 0.55;
+const CAN_GHOST = new Set(['snare', 'hihat', 'congaHigh', 'congaLow', 'bongoHigh', 'bongoLow']);
 
 /* =====================================================================
    SNAPPING

@@ -164,16 +164,19 @@ export class DrumPanel {
     if (!sc) {
       this.box.innerHTML = `
         <h2>Drum transcription</h2>
-        <p>Writes out the drum part as notation you can read, play along with and correct. It hears five kinds of sound
-          (kick, snare, toms, hi-hat and cymbals); in Editing mode you can turn them into any drum, like Ride or Open hi-hat.</p>
+        <p>Writes out the drum part as notation you can read, play along with and correct. It tells apart
+          kick, snare, rimshot, side stick, three toms, open, closed and pedal hi-hat, ride, ride bell and crash.
+          In Editing mode you can change any note to another sound.</p>
         ${hasDrums ? '' : '<p class="warn">Works much better on the Drums stem: split the song into stems first (above) if you can.</p>'}
         ${s.bpm ? '' : '<p class="hint">The song\'s tempo will be detected first, so the notes can be snapped to its beats.</p>'}
         <div class="trow">
           <button class="primary" data-a="all">Transcribe the ${hasDrums ? 'drums' : 'whole song'}</button>
           ${loopTxt ? `<button data-a="loop">Only the loop (${loopTxt})</button>` : ''}
         </div>
+        ${this.latinBox()}
         <p class="hint">Runs on this device and takes about a minute for a song (longer on a phone). A first draft: expect to fix some notes.</p>
         <p class="warn" id="dMsg"></p>`;
+      this.bindLatin();
       this.box.querySelector('[data-a="all"]').onclick = () => this.transcribe(false);
       const l = this.box.querySelector('[data-a="loop"]'); if (l) l.onclick = () => this.transcribe(true);
       return;
@@ -193,6 +196,7 @@ export class DrumPanel {
             ${loopTxt ? `<button id="dRedoLoop">Transcribe the loop again (${loopTxt})</button>` : ''}
             <button id="dDel" class="danger">Delete transcription</button>
           </div>
+          ${this.latinBox()}
         </details>
       </div>
       <p class="hint" id="dInfo"></p>
@@ -221,8 +225,9 @@ export class DrumPanel {
           <label class="chk"><input type="checkbox" id="dShowPerc" ${this.showPerc ? 'checked' : ''}> Show Latin percussion rows</label></div>
         <p class="hint">Tap a beat's number above the grid (16, 3, 6, 32) to change how that beat is divided: 16ths, triplets, 16th triplets or 32nds.</p>
       </div>
-      <p class="hint credit">Transcribed with ADTOF (M. Zehren, M. Alunno, P. Bientinesi), PyTorch port by X. Riley. CC BY-NC-SA 4.0: free for personal, non-commercial use.</p>`;
+      <p class="hint credit">Transcribed with ADTOF (M. Zehren, M. Alunno, P. Bientinesi; PyTorch port by X. Riley) and the Toolkit's own models trained from it with the E-GMD (Google Magenta, CC BY 4.0) and MDB Drums (C. Southall and others) recordings. CC BY-NC-SA 4.0: free for personal, non-commercial use.</p>`;
     const $ = id => this.box.querySelector('#' + id);
+    this.bindLatin();
     $('dPlayBtn').onclick = () => this.togglePlay();
     $('dPlay').onchange = e => {
       // Ticked while the transcription plays alone: just bring the song in.
@@ -246,6 +251,16 @@ export class DrumPanel {
     this._ro.observe(this.box);
     this.draw();
     this.loop();
+  }
+
+  /* Listening for Latin percussion is a choice per song, off by default:
+     on a song without any, it could mistake toms for congas. */
+  latinBox() {
+    return `<label class="chk"><input type="checkbox" id="dLatin" ${this.song.latin ? 'checked' : ''}> This song has Latin percussion (experimental)</label>`;
+  }
+  bindLatin() {
+    const c = this.box.querySelector('#dLatin');
+    if (c) c.onchange = () => { this.song.latin = c.checked; this.onChange?.(); };
   }
 
   confirm(btn, text, fn) {
@@ -626,12 +641,12 @@ export class DrumPanel {
       const result = await new Promise((ok, fail) => {
         worker.onmessage = e => {
           const m = e.data;
-          if (m.type === 'progress') show(m.done, m.done < 0.25 ? 'Listening…' : m.done < 0.65 ? 'Recognising the drums…' : 'Putting it together…');
+          if (m.type === 'progress') show(m.done, m.done < 0.15 ? 'Listening…' : m.done < 0.95 ? 'Recognizing the drums…' : 'Putting it together…');
           else if (m.type === 'result') ok(m); else if (m.type === 'error') fail(new Error(m.message));
         };
         worker.onerror = e => fail(new Error(e.message || 'the transcriber stopped unexpectedly'));
         const [L, R] = channels.map(c => new Float32Array(c));
-        worker.postMessage({ left: L, right: R }, [L.buffer, R.buffer]);
+        worker.postMessage({ left: L, right: R, latin: !!s.latin }, [L.buffer, R.buffer]);
       });
       worker.terminate(); this.job = null;
       let hits = result.hits.map(h => ({ ...h, t: h.t + shift }));
@@ -656,6 +671,7 @@ export class DrumPanel {
       this.notice = `Found ${hits.length} hits in ${Math.max(1, Math.round(result.seconds))} s.` +
         (loopOnly ? ' (Loop only.)' : '') + ' Turn on "Play it with the song" to compare, and use Editing mode to fix what it got wrong.';
       this.layer.score = this.score;
+      if (this.score.notes.some(n => INSTRUMENTS[n.s]?.perc)) loadPercussion();
       this.page = Math.floor(ds.beatOfSec(this.score, this.player.position()) / this.bpb());
       this.save(); this.render();
     } catch (err) {

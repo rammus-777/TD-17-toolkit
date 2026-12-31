@@ -1,34 +1,96 @@
 /* =====================================================================
-   transcribe-core.js — the maths around the drum transcription model
+   transcribe-core.js — the maths around the drum transcription models
    ---------------------------------------------------------------------
-   The model (models/adtof-drums.onnx, from ADTOF by Zehren, Alunno and
-   Bientinesi, via ADTOF-pytorch by Xavier Riley; CC BY-NC-SA 4.0) listens
-   to drum audio 100 times a second and says, for five sounds, how likely
-   it is that one was just hit:
+   Two models listen to the drums 100 times a second and say how likely it
+   is that each drum was just hit:
 
-       0 kick   1 snare   2 toms   3 hi-hat   4 cymbals
+     ADTOF      five broad sounds: kick, snare, toms, hi-hat, cymbals.
+                (Zehren, Alunno and Bientinesi, via ADTOF-pytorch by Xavier
+                Riley; CC BY-NC-SA 4.0.) Best at WHEN something was hit.
+     Detailed   thirteen drums: open, closed and pedal hi-hat, ride, ride
+                bell and crash, three toms, snare, rimshot, side stick,
+                kick. It also says how hard each was hit. Made for the
+                Toolkit by training ADTOF further (tools/train/README.md).
+                Best at WHICH drum it was.
 
-   This file does what happens before and after the model, exactly as
-   the original does it (checked against its own test recording: the same
-   136 out of 136 notes):
+   blend() combines them, and a third, optional model listens for Latin
+   percussion.
 
-   BEFORE: features(). Cut the audio into overlapping slices 10 ms apart,
-     measure how loud each frequency is in each slice (an FFT), then group
-     the frequencies into 84 bands, 12 per octave like piano keys, and take
-     a logarithm (because hearing works in ratios, not differences).
+   BEFORE the models: features(). Cut the audio into overlapping slices
+     10 ms apart, measure how loud each frequency is in each slice (an
+     FFT), then group the frequencies into 84 bands, 12 per octave like
+     piano keys, and take a logarithm (because hearing works in ratios,
+     not differences).
 
-   AFTER: pickPeaks(). The model's output is a wobbly "likelihood" curve
-     per sound. A hit is where the curve is a local peak AND rises clearly
-     above its recent average AND above that sound's threshold. Peaks
-     closer than 20 ms are merged into one.
+   AFTER: decode(). A model's output is a wobbly "likelihood" curve per
+     drum. A hit is where the curve is a local peak AND rises clearly above
+     its recent average AND above a threshold (pickPeaks). Drums that can't
+     sound at the same moment (open and closed hi-hat, say) compete: only
+     the likeliest one is kept.
    ===================================================================== */
 
 import { fft } from '../../core/bpm.js';
 
 export const RATE = 44100, FPS = 100, NFFT = 2048, HOP = Math.round(RATE / FPS);
-export const CLASSES = ['kick', 'snare', 'toms', 'hihat', 'cymbals'];
-// How sure the model must be before it counts as a hit (the original's values).
-export const THRESHOLDS = [0.22, 0.24, 0.32, 0.22, 0.30];
+
+/* The detailed model's 13 outputs, as sounds from kit.js. (The order comes
+   from the training data; it only matters that it's the same here.) */
+export const DRUMS = ['kick', 'snare', 'sideStick', 'hihat', 'hihatOpen', 'hhfoot',
+  'tomHigh', 'tomMid', 'tomFloor', 'crash', 'ride', 'rideBell', 'rimshot'];
+// Which of ADTOF's five sounds (kick, snare, toms, hi-hat, cymbals) each belongs to.
+const BROAD = [0, 1, 1, 3, 3, 3, 2, 2, 2, 4, 4, 4, 1];
+/* Drums that compete for the same moment, and how sure the models must be
+   before it counts as a hit. The thresholds were chosen on hand-annotated
+   recordings of real drums. */
+export const DRUM_SETS = [
+  { of: [0], min: 0.36 },              // kick
+  { of: [1, 12, 2], min: 0.26 },       // snare, rimshot, side stick
+  { of: [3, 4, 5], min: 0.30 },        // hi-hat: closed, open, pedal
+  { of: [6, 7, 8], min: 0.40 },        // toms
+  { of: [9], min: 0.28 },              // crash
+  { of: [10, 11], min: 0.30 }          // ride, ride bell
+];
+
+/**
+ * Combine the two models. For each broad sound, take the average of what
+ * ADTOF and the detailed model say, and share it out between that sound's
+ * drums the way the detailed model does. `broad` is [frames x 5], `fine`
+ * is [frames x 13] and is changed in place.
+ */
+export function blend(broad, fine, frames) {
+  const n = DRUMS.length, top = new Float32Array(5);
+  for (let f = 0; f < frames; f++) {
+    top.fill(0);
+    for (let c = 0; c < n; c++) top[BROAD[c]] = Math.max(top[BROAD[c]], fine[f * n + c]);
+    for (let c = 0; c < n; c++) {
+      const g = BROAD[c];
+      fine[f * n + c] *= (0.5 * top[g] + 0.5 * broad[f * 5 + g]) / Math.max(top[g], 1e-3);
+    }
+  }
+  return fine;
+}
+
+/**
+ * Likelihood curves [frames x width] → hits [{ t, c, strength }], where c is
+ * the output number. `sets` as DRUM_SETS above.
+ */
+export function decode(act, frames, width, sets) {
+  const hits = [];
+  for (const { of, min } of sets) {
+    // The set's curve: whichever of its drums is likeliest at each moment.
+    const curve = new Float32Array(frames);
+    for (let f = 0; f < frames; f++) for (const c of of) curve[f] = Math.max(curve[f], Math.min(1, act[f * width + c]));
+    for (const p of pickPeaks(curve, min)) {
+      // Which drum: the likeliest within 10 ms either side of the peak.
+      const f0 = Math.round(p.t * FPS); let best = of[0], bv = -1;
+      for (const c of of) for (let f = Math.max(0, f0 - 1); f <= Math.min(frames - 1, f0 + 1); f++) {
+        const v = act[f * width + c]; if (v > bv) { bv = v; best = c; }
+      }
+      hits.push({ t: p.t, c: best, strength: p.strength });
+    }
+  }
+  return hits.sort((a, b) => a.t - b.t);
+}
 
 /* ---------- the 84-band filterbank (as madmom builds it) ---------- */
 let FB = null;   // [{ start, weights: Float32Array }] per band
