@@ -20,7 +20,8 @@
    beat lights, and a "More" panel with meter, subdivision and volume.
    ===================================================================== */
 
-import { KITS, KIT_ORDER, setKit } from './kit.js';
+import { setKit } from './kit.js';
+import { kitOptions } from './kits.js';
 import { audio, voices, CLICKS } from './audio.js';
 import { store } from './storage.js';
 
@@ -83,7 +84,7 @@ export function mountBar(el, app) {
       <label>Clicks <select id="mSub">${SUBS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></label>
       <label class="chk"><input type="checkbox" id="mAccent"> Accent beat 1</label>
       <label>Tempo <span class="rangeval"><b id="mRangeVal"></b> BPM</span> <input type="range" id="mRange" min="20" max="300" aria-describedby="mRangeVal"></label>
-      <label>Drum kit <select id="mKit">${KIT_ORDER.map(k => [k, KITS[k]]).map(([k, x]) => `<option value="${k}">${x.name}</option>`).join('')}</select></label>
+      <label>Drum kit <select id="mKit">${kitOptions(store.settings.kit)}</select></label>
       <label>Kit volume <input type="range" id="mVol" min="0" max="100"></label>
       <label>Click volume <input type="range" id="mClickVol" min="0" max="100"></label>
     </div>
@@ -127,6 +128,9 @@ export function mountBar(el, app) {
   }
   app.refreshBar = refresh;
   window.addEventListener('kitchange', e => { store.set('kit', e.detail); $('mKit').value = e.detail; });
+
+  // Kits added, renamed or hidden on the Sounds screen: rebuild the menu.
+  window.addEventListener('kitlist', () => { $('mKit').innerHTML = kitOptions(store.settings.kit); });
 
   const setDisplayBpm = v => {
     if (!Number.isFinite(v)) return;

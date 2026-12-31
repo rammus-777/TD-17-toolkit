@@ -18,7 +18,7 @@
    ===================================================================== */
 
 // BEGIN FILES (written by tools/update_sw.py, don't edit by hand)
-const VERSION = '576de70af3ca';
+const VERSION = '96c205320fd8';
 const FILES = [
   "./",
   "index.html",
@@ -28,14 +28,17 @@ const FILES = [
   "js/core/audiofile.js",
   "js/core/bpm.js",
   "js/core/kit.js",
+  "js/core/kits.js",
   "js/core/media.js",
   "js/core/metronome.js",
   "js/core/notation.js",
+  "js/core/oneshot.js",
   "js/core/poly.js",
   "js/core/practice.js",
   "js/core/render.js",
   "js/core/storage.js",
   "js/core/transport.js",
+  "js/core/zip.js",
   "js/main.js",
   "js/modules/data/view.js",
   "js/modules/home/view.js",
@@ -56,6 +59,7 @@ const FILES = [
   "js/modules/songs/transcribe.worker.js",
   "js/modules/songs/view.js",
   "js/modules/songs/wave.js",
+  "js/modules/sounds/view.js",
   "js/modules/techniques/data.js",
   "js/modules/techniques/feet.js",
   "js/modules/techniques/view.js",

@@ -28,6 +28,8 @@ export const audio = {
   kitBus: null,   // volume for the drum sounds ("Kit volume")
   clickBus: null, // volume for the metronome click ("Click volume")
   noise: null,    // half a second of white noise, reused by snare/hi-hat
+  tune: 1,        // pitch multiplier for the hit being built (custom kits, kits.js)
+  roomSend: 1,    // how much of that hit goes to the rock kit's room
   clickSound: 'beep', // which metronome sound (see CLICKS at the bottom)
 
   /** Create the context the first time it's needed. Must be called from a
@@ -82,7 +84,7 @@ export const audio = {
 // seconds. Exponential fades sound natural, but can't reach exactly 0.
 // Where drum sounds go: normally the kit bus (Kit volume). playHit() can
 // point them at a per-hit gain instead, to choke a cymbal at a set time.
-const outBus = () => audio.voiceDest || audio.kitBus;
+export const outBus = () => audio.voiceDest || audio.kitBus;
 
 function envelope(t, peak, decay, dest) {
   const g = audio.ctx.createGain();
@@ -97,7 +99,7 @@ function noiseHit(t, type, freq, peak, decay, dest) {
   const src = audio.ctx.createBufferSource();
   src.buffer = audio.noise;
   const f = audio.ctx.createBiquadFilter();
-  f.type = type; f.frequency.value = freq;
+  f.type = type; f.frequency.value = freq * audio.tune;
   src.connect(f).connect(envelope(t, peak, decay, dest));
   src.start(t); src.stop(t + decay + 0.05);
 }
@@ -106,19 +108,19 @@ function noiseHit(t, type, freq, peak, decay, dest) {
 function tone(t, wave, f0, f1, peak, decay, dest) {
   const o = audio.ctx.createOscillator();
   o.type = wave;
-  o.frequency.setValueAtTime(f0, t);
-  if (f1) o.frequency.exponentialRampToValueAtTime(f1, t + decay * 0.6);
+  o.frequency.setValueAtTime(f0 * audio.tune, t);
+  if (f1) o.frequency.exponentialRampToValueAtTime(f1 * audio.tune, t + decay * 0.6);
   o.connect(envelope(t, peak, decay, dest));
   o.start(t); o.stop(t + decay + 0.05);
 }
 
 function metal(t, peak, decay, hp) {
   const ctx = audio.ctx;
-  const f = ctx.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = hp;
+  const f = ctx.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = hp * audio.tune;
   const out = envelope(t, peak, decay);
   f.connect(out);
   for (const r of [2, 3, 4.16, 5.43, 6.79, 8.21]) {
-    const o = ctx.createOscillator(); o.type = 'square'; o.frequency.value = 40 * r * 1.33;
+    const o = ctx.createOscillator(); o.type = 'square'; o.frequency.value = 40 * r * 1.33 * audio.tune;
     const g = ctx.createGain(); g.gain.value = 0.18;
     o.connect(g).connect(f); o.start(t); o.stop(t + decay + 0.05);
   }
@@ -146,10 +148,10 @@ function drive(dest, amount = 2.5) {
 function partials(t, wave, freqs, filt, peak, decay, dest) {
   const ctx = audio.ctx;
   const out = envelope(t, peak, decay, dest);
-  const f = ctx.createBiquadFilter(); f.type = filt.type; f.frequency.value = filt.freq; f.Q.value = filt.q || 0.7;
+  const f = ctx.createBiquadFilter(); f.type = filt.type; f.frequency.value = filt.freq * audio.tune; f.Q.value = filt.q || 0.7;
   f.connect(out);
   for (const hz of freqs) {
-    const o = ctx.createOscillator(); o.type = wave; o.frequency.value = hz;
+    const o = ctx.createOscillator(); o.type = wave; o.frequency.value = hz * audio.tune;
     const g = ctx.createGain(); g.gain.value = 1 / freqs.length;
     o.connect(g).connect(f); o.start(t); o.stop(t + decay + 0.05);
   }
@@ -176,7 +178,10 @@ function room() {
 // Send a sound both straight out and into the room.
 function roomBus() {
   const g = audio.ctx.createGain();
-  g.connect(outBus()); g.connect(room());
+  g.connect(outBus());
+  // The room is shared, so this hit's volume has to be applied on the way in.
+  const send = audio.ctx.createGain(); send.gain.value = audio.roomSend;
+  g.connect(send).connect(room());
   return g;
 }
 
@@ -184,11 +189,11 @@ function roomBus() {
 // original machine used, filtered high.
 function metal808(t, peak, decay) {
   const ctx = audio.ctx;
-  const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 10000; bp.Q.value = 0.8;
-  const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 7000;
+  const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 10000 * audio.tune; bp.Q.value = 0.8;
+  const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 7000 * audio.tune;
   bp.connect(hp).connect(envelope(t, peak, decay));
   for (const hz of [205.3, 304.4, 369.6, 522.7, 540, 800]) {
-    const o = ctx.createOscillator(); o.type = 'square'; o.frequency.value = hz;
+    const o = ctx.createOscillator(); o.type = 'square'; o.frequency.value = hz * audio.tune;
     const g = ctx.createGain(); g.gain.value = 0.25;
     o.connect(g).connect(bp); o.start(t); o.stop(t + decay + 0.05);
   }
@@ -325,8 +330,8 @@ export const voices = {
      six-square-wave metal for hats and cymbal. */
   bd808(t, v) {
     const o = audio.ctx.createOscillator(); o.type = 'sine';
-    o.frequency.setValueAtTime(120, t);
-    o.frequency.exponentialRampToValueAtTime(50, t + 0.06);    // fast drop, then a long low hum
+    o.frequency.setValueAtTime(120 * audio.tune, t);
+    o.frequency.exponentialRampToValueAtTime(50 * audio.tune, t + 0.06);    // fast drop, then a long low hum
     const decay = 0.45 + v * 0.35;
     o.connect(envelope(t, v * 1.25, decay)); o.start(t); o.stop(t + decay + 0.05);
   },
@@ -356,11 +361,11 @@ export const voices = {
 
   cb(t, v) {                                                         // cowbell
     const f = audio.ctx.createBiquadFilter();
-    f.type = 'bandpass'; f.frequency.value = 800; f.Q.value = 2.5;
+    f.type = 'bandpass'; f.frequency.value = 800 * audio.tune; f.Q.value = 2.5;
     f.connect(envelope(t, v * 0.5, 0.22));
     for (const hz of [540, 800]) {
       const o = audio.ctx.createOscillator();
-      o.type = 'square'; o.frequency.value = hz;
+      o.type = 'square'; o.frequency.value = hz * audio.tune;
       o.connect(f); o.start(t); o.stop(t + 0.27);
     }
   },

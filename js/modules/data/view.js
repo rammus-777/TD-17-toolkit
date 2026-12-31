@@ -7,6 +7,7 @@
    one-button sync between phone and computer.)
    ===================================================================== */
 
+import { syncKits } from '../../core/kits.js';
 import { store, persistent, fmtDay, fmtTime } from '../../core/storage.js';
 
 let el;
@@ -20,8 +21,8 @@ export default {
         <p id="dStatus" class="hint"></p>
         <section class="card">
           <h2>Save a backup</h2>
-          <p>Your practice log, settings, techniques and song library (details, BPM, sections, links, notes) in one small file. Save one before clearing your browser, and use it to move your data to another device.</p>
-          <p class="hint">Not included: songs' audio, stems and attached files (too big for one file). To move a song's stems, use "Save stems as WAV" on the song, then "Add stem files" on the other device.</p>
+          <p>Your practice log, settings, techniques, drum kits and song library (details, BPM, sections, links, notes) in one small file. Save one before clearing your browser, and use it to move your data to another device.</p>
+          <p class="hint">Not included: songs' audio, stems and attached files (too big for one file). To move a song's stems, use "Save stems as WAV" on the song, then "Add stem files" on the other device. Kits that use your own sound files are the same: save each as one file from the Sounds screen.</p>
           <div class="trow"><button id="dSave" class="primary">Save backup file</button><button id="dCopy">Copy backup text</button></div>
           <p class="saved" id="dSaveMsg" role="status"></p>
         </section>
@@ -67,7 +68,7 @@ export default {
     $('dFile').onchange = async e => {
       const f = e.target.files[0]; if (!f) return;
       try {
-        const n = store.importJSON(await f.text());
+        const n = store.importJSON(await f.text()); syncKits();
         $('dLoadMsg').textContent = `Loaded ${n} session${n === 1 ? '' : 's'} and ${store.data.songs.length} song${store.data.songs.length === 1 ? '' : 's'} from ${f.name}. Your previous data is kept until you undo or import again.`;
       } catch (err) { $('dLoadMsg').textContent = 'Couldn\'t load that file: ' + err.message; }
       e.target.value = ''; status();
@@ -75,13 +76,13 @@ export default {
     $('dPasteLoad').onclick = () => {
       const text = $('dPaste').value.trim(); if (!text) return;
       try {
-        const n = store.importJSON(text);
+        const n = store.importJSON(text); syncKits();
         $('dLoadMsg').textContent = `Loaded ${n} session${n === 1 ? '' : 's'} and ${store.data.songs.length} song${store.data.songs.length === 1 ? '' : 's'} from the pasted text. Your previous data is kept until you undo or import again.`;
         $('dPaste').value = '';
       } catch (err) { $('dLoadMsg').textContent = 'Couldn\'t load that text: ' + err.message; }
       status();
     };
-    $('dUndo').onclick = () => { if (store.undoImport()) $('dLoadMsg').textContent = 'Restored the data from before the import.'; status(); };
+    $('dUndo').onclick = () => { if (store.undoImport()) syncKits(), $('dLoadMsg').textContent = 'Restored the data from before the import.'; status(); };
     status();
   },
   unmount() {}

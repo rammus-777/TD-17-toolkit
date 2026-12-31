@@ -1,5 +1,5 @@
 /* =====================================================================
-   log/view.js — the Practice log
+   log/view.js — the Practice Log
    ---------------------------------------------------------------------
    Every "Save" from a practice screen becomes a session:
      item (what), bpm (tempo), rating (Rough … Effortless), minutes, note.
@@ -17,12 +17,12 @@ const RATINGS = ['Rough', 'Shaky', 'Okay', 'Clean', 'Effortless'];
 let el, ro, sel = '', undo = null, undoTimer;
 
 export default {
-  id: 'log', title: 'Practice log',
+  id: 'log', title: 'Practice Log',
   mount(root) {
     el = root;
     el.innerHTML = `
       <div class="page">
-        <h1>Practice log</h1>
+        <h1>Practice Log</h1>
         <div class="stats" id="lStats"></div>
         <section class="chartbox">
           <label class="pick">Progress for <select id="lItem"></select></label>
