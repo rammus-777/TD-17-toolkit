@@ -18,7 +18,7 @@
    ===================================================================== */
 
 // BEGIN FILES (written by tools/update_sw.py, don't edit by hand)
-const VERSION = 'ef3d1b6fcc64';
+const VERSION = 'd7962d3ca8ac';
 const FILES = [
   "./",
   "index.html",
@@ -33,6 +33,7 @@ const FILES = [
   "js/core/metronome.js",
   "js/core/notation.js",
   "js/core/oneshot.js",
+  "js/core/percussion.js",
   "js/core/poly.js",
   "js/core/practice.js",
   "js/core/render.js",
@@ -72,7 +73,29 @@ const FILES = [
   "vendor/demucs-web/index.js",
   "vendor/demucs-web/processor.js",
   "vendor/signalsmith/SignalsmithStretch.mjs",
-  "vendor/vexflow-bravura.js"
+  "vendor/vexflow-bravura.js",
+  "sounds/percussion/agogoHigh.flac",
+  "sounds/percussion/agogoLow.flac",
+  "sounds/percussion/bongoHigh.flac",
+  "sounds/percussion/bongoLow.flac",
+  "sounds/percussion/cabasa.flac",
+  "sounds/percussion/claves.flac",
+  "sounds/percussion/congaHigh.flac",
+  "sounds/percussion/congaLow.flac",
+  "sounds/percussion/congaSlap.flac",
+  "sounds/percussion/cowbell.flac",
+  "sounds/percussion/guiroLong.flac",
+  "sounds/percussion/guiroShort.flac",
+  "sounds/percussion/maracas.flac",
+  "sounds/percussion/shaker.flac",
+  "sounds/percussion/tambourine.flac",
+  "sounds/percussion/timbaleHigh.flac",
+  "sounds/percussion/timbaleLow.flac",
+  "sounds/percussion/triangle.flac",
+  "sounds/percussion/triangleMute.flac",
+  "sounds/percussion/vibraslap.flac",
+  "sounds/percussion/woodblockHigh.flac",
+  "sounds/percussion/woodblockLow.flac"
 ];
 // END FILES
 

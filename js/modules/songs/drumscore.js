@@ -43,7 +43,6 @@ export const FEELS = {
 };
 export const FEEL_ORDER = [4, 3, 6, 8];
 
-const CLASS_TO_SOUND = ['kick', 'snare', 'tomMid', 'hihat', 'crash'];
 const r6 = x => Math.round(x * 1e6) / 1e6;
 
 export const beatsPerBar = meter => meter[0] * 4 / meter[1];
@@ -55,39 +54,43 @@ export const secOfBeat = (score, b) => score.offset + b * 60 / score.bpm;
    FROM HITS TO A SCORE
    ===================================================================== */
 
-/** hits from the transcriber → a new score on the song's grid. */
+/**
+ * Hits from the transcriber → a new score on the song's grid.
+ * Each hit: { t: seconds, s: sound, vel: how hard (the model's guess, 0–1),
+ * loud: how loud the recording is at that moment }.
+ */
 export function fromHits(hits, { bpm, offset, meter }) {
   const score = { v: 1, bpm, offset, meter: meter || [4, 4], feel: {}, notes: [], made: Date.now() };
-  // Loudness → accents and ghost notes, relative to each sound's typical level.
-  const med = {};
-  for (let c = 0; c < 5; c++) {
-    const l = hits.filter(h => h.cls === c).map(h => h.loud).sort((a, b) => a - b);
-    med[c] = l.length ? l[Math.floor(l.length / 2)] : 1;
-  }
-  // Toms: split by pitch into up to three drums (high, mid, floor).
-  const tomOf = tomSplitter(hits.filter(h => h.cls === 2).map(h => h.pitch));
+  /* Accents and ghost notes are relative: a ghost note is quiet compared
+     with THIS song's usual snare hit, not with some fixed level. So find
+     each sound's middle (median) hardness first. Snare and rimshot share
+     one, since they're the same drum.
+     For the snare, two clues are combined: the model's guess, which can
+     pick one drum out of several, and the plain loudness, which is more
+     sensitive. Together they found ghost notes better than either alone
+     on hand-annotated recordings. For the rest only the guess is used: a
+     hi-hat isn't loud just because a kick landed on the same beat. */
+  const family = s => s === 'rimshot' ? 'snare' : s;
+  const all = {}, mid = {};
+  const hard = h => family(h.s) === 'snare' ? h.vel * Math.sqrt(h.loud) : h.vel;
+  for (const h of hits) (all[family(h.s)] ||= []).push(hard(h));
+  for (const k in all) { const l = all[k].sort((x, y) => x - y); mid[k] = l[Math.floor(l.length / 2)]; }
   let id = 1;
   for (const h of hits) {
-    const rel = h.loud / (med[h.cls] || 1);
-    const s = h.cls === 2 ? tomOf(h.pitch) : CLASS_TO_SOUND[h.cls];
+    const rel = hard(h) / mid[family(h.s)];
     const p = r6(beatOfSec(score, h.t));
     score.notes.push({
-      id: id++, s, t: h.t, p, b: p,
+      id: id++, s: h.s, t: h.t, p, b: p,
       v: Math.max(0.2, Math.min(1, 0.75 * rel)),
-      d: rel > 1.55 ? 'accent' : (rel < 0.45 && (s === 'snare' || s === 'hihat')) ? 'ghost' : undefined
+      d: rel > ACCENT ? 'accent' : rel < GHOST && CAN_GHOST.has(h.s) ? 'ghost' : undefined
     });
   }
   snapAll(score);
   return score;
 }
-
-// Group tom hits into high / mid / floor by pitch, if they really differ.
-function tomSplitter(pitches) {
-  const ps = pitches.filter(x => x != null).sort((a, b) => a - b);
-  if (ps.length < 4 || ps[ps.length - 1] - ps[0] < 3) return () => 'tomMid';
-  const lo = ps[Math.floor(ps.length / 3)], hi = ps[Math.floor(ps.length * 2 / 3)];
-  return p => p == null ? 'tomMid' : p <= lo ? 'tomFloor' : p >= hi ? 'tomHigh' : 'tomMid';
-}
+// How far from the middle counts as an accent or a ghost note.
+const ACCENT = 1.45, GHOST = 0.6;
+const CAN_GHOST = new Set(['snare', 'congaHigh', 'congaLow', 'bongoHigh', 'bongoLow']);
 
 /* =====================================================================
    SNAPPING
@@ -215,11 +218,12 @@ const CODE = { 1: ['16', false], 2: ['8', false], 3: ['8', true], 4: ['4', false
 /**
  * Bars [fromBar, toBar) → { pattern: { notes, length }, ids: [[noteIds] per pattern note] }
  * Bar 0 starts at beat 0 (the song's first downbeat).
+ * `want` picks which notes to include (default: all of them).
  */
-export function notation(score, fromBar, toBar) {
+export function notation(score, fromBar, toBar, want = () => true) {
   const bpb = beatsPerBar(score.meter);
   const b0 = fromBar * bpb, b1 = toBar * bpb;
-  const inRange = score.notes.filter(n => n.b >= b0 - 1e-6 && n.b < b1 - 1e-6);
+  const inRange = score.notes.filter(n => n.b >= b0 - 1e-6 && n.b < b1 - 1e-6 && want(n));
   const notes = [], ids = [];
   const push = (beat, code, dotted, tuplet, chord) => {
     const keys = [...new Set(chord.map(n => INSTRUMENTS[n.s]?.key || 'c/5'))];
@@ -231,6 +235,7 @@ export function notation(score, fromBar, toBar) {
       ghost: chord.length > 0 && chord.every(n => n.d === 'ghost'),
       open: chord.some(n => INSTRUMENTS[n.s]?.open),
       choke: chord.some(n => n.ring != null),
+      labels: [...new Set(chord.map(n => INSTRUMENTS[n.s]?.short).filter(Boolean))],
       dur: code === '4' ? 1 : 0.5
     });
     ids.push(chord.map(n => n.id));
@@ -259,6 +264,23 @@ export function notation(score, fromBar, toBar) {
     }
   }
   return { pattern: { notes, length: b1 - b0 }, ids };
+}
+
+/**
+ * The same bars as one or two staves: the drum kit, and (if the song has
+ * any) Latin percussion on its own staff with a key. Two staves because
+ * congas and toms would otherwise fight over the same lines.
+ */
+export function staves(score, fromBar, toBar) {
+  const perc = n => !!INSTRUMENTS[n.s]?.perc;
+  const used = [...new Set(score.notes.filter(perc).map(n => n.s))];
+  const out = [];
+  if (!used.length || score.notes.some(n => !perc(n))) out.push(notation(score, fromBar, toBar, n => !perc(n)));
+  if (used.length) {
+    const key = ALL_SOUNDS.filter(s => used.includes(s)).map(s => `${INSTRUMENTS[s].short} = ${INSTRUMENTS[s].name}`).join(' · ');
+    out.push({ ...notation(score, fromBar, toBar, perc), title: 'Percussion', key });
+  }
+  return out;
 }
 
 /* =====================================================================

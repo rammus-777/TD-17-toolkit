@@ -23,6 +23,8 @@
    the notation renderer and the player work unchanged.
    ===================================================================== */
 
+import { PERCUSSION } from './percussion.js';
+
 /* The instruments. `key` is where the note sits on the staff (standard
    drum-set notation: kick in the bottom space, snare 3rd space, cymbals
    as x noteheads above). `voice` is the sound in audio.js. */
@@ -38,14 +40,22 @@ export const INSTRUMENTS = {
   tomHigh:  { name: 'High tom',       key: 'e/5',    voice: 'tomBasicHigh',  midi: 48 },
   tomMid:   { name: 'Mid tom',        key: 'd/5',    voice: 'tomBasicMid',   midi: 45 },
   snare:    { name: 'Snare',          key: 'c/5',    voice: 'sn',       midi: 38 },
-  sideStick:{ name: 'Side stick',     key: 'c/5/cx', voice: 'sideStick', midi: 37 },
+  // Rimshot: a slash through the notehead. Side stick (cross-stick): an x.
+  // Both on the snare's space, as in the usual percussion notation key.
+  rimshot:  { name: 'Rimshot',        key: 'c/5/sf', voice: 'rimshot',  midi: 40 },
+  sideStick:{ name: 'Side stick (stick click)', row: 'Side stick', key: 'c/5/x2', voice: 'sideStick', midi: 37 },
   tomFloor: { name: 'Floor tom',      key: 'a/4',    voice: 'tomBasicFloor', midi: 43 },
   kick:     { name: 'Kick',           key: 'f/4',    voice: 'bd',       midi: 36 },
   hhfoot:   { name: 'Hi-hat foot',    key: 'd/4/x2', voice: 'hf',       midi: 44 }
 };
 export const LANE_ORDER = ['crash', 'ride', 'hihat', 'cymbal', 'snare', 'kick', 'hhfoot'];
-// Every sound, top of the staff to the bottom (the transcription editor's rows and menu).
-export const ALL_SOUNDS = ['china', 'crash', 'splash', 'ride', 'rideBell', 'hihat', 'hihatOpen', 'tomHigh', 'tomMid', 'snare', 'sideStick', 'tomFloor', 'kick', 'hhfoot'];
+// Latin and hand percussion (percussion.js) are instruments too, with the
+// same voice in every kit.
+for (const [k, p] of Object.entries(PERCUSSION)) INSTRUMENTS[k] = { ...p, voice: 'perc:' + k, perc: true };
+// Every kit sound, top of the staff to the bottom (the transcription editor's rows and menu).
+export const KIT_SOUNDS = ['china', 'crash', 'splash', 'ride', 'rideBell', 'hihat', 'hihatOpen', 'tomHigh', 'tomMid', 'snare', 'rimshot', 'sideStick', 'tomFloor', 'kick', 'hhfoot'];
+export const PERC_SOUNDS = Object.keys(PERCUSSION);
+export const ALL_SOUNDS = [...KIT_SOUNDS, ...PERC_SOUNDS];
 
 /* KITS: which sound each lane uses. One kit is chosen for the whole app
    (settings.kit), like the click sound: in the bottom bar's More panel or
