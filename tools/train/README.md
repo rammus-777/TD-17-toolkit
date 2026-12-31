@@ -55,6 +55,15 @@ less) were made on these same recordings, so the scores are slightly generous.
 "Before" counts ADTOF's five sounds the way the old app labeled them (every
 cymbal a crash, every tom a mid tom).
 
+With drums stems made by the app's own stem splitter from full mixes (16 of the
+23 songs, mostly the shorter ones, again with models that hadn't trained on them):
+
+| Same 16 songs, right drum | Before | Now |
+|---|---|---|
+| Drums stem split from the song | 0.80 | 0.86 |
+| Clean drum recording | 0.80 | 0.90 |
+| Whole song, not split | 0.77 | 0.82 |
+
 Still weak on real drums: which tom it was, the ride bell, and pedal hi-hat.
 Splash and china aren't separate sounds in the training data, so they come out
 as crash.
