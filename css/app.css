@@ -352,7 +352,8 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .sl{display:grid;font-size:14px}.sl span{display:flex;justify-content:space-between}.sl output{font-weight:600;font-variant-numeric:tabular-nums}
 .sl input{width:100%;height:28px;margin:0;accent-color:var(--red)}
 .pieces .warn{grid-column:1/-1;margin:0;font-weight:400}
-.sounds-page .saved:empty{display:none}
+.sounds-page .saved:empty{display:none}.sounds-page label.trow{margin-top:14px}
+.sounds-page .toast{width:max-content;max-width:calc(100vw - 32px)}
 .matches li{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr) 44px;gap:10px;align-items:center}
 .matches button{padding:0}
 @media(max-width:800px){

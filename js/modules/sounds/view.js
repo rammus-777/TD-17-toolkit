@@ -288,7 +288,8 @@ function matchScreen(files, kitId, title) {
       const made = kits.newKit($('mName').value, $('mFrom').value, pieces);
       history.pushState(null, '', '#sounds/' + made.id); kitScreen(made.id);   // straight to it, no reload of the screen
     }
-    toast(`Loaded ${Object.keys(pieces).length} sound${Object.keys(pieces).length === 1 ? '' : 's'}.${failed.length ? ` ${failed.length} didn't load: ${failed[0]}` : ''}`);
+    // Written on the page, not in a toast: a reason a file failed needs time to read.
+    $('kMsg').textContent = `Loaded ${Object.keys(pieces).length} sound${Object.keys(pieces).length === 1 ? '' : 's'}.${failed.length ? ` ${failed.length} didn't load: ${failed[0]}` : ''}`;
   };
 }
 
