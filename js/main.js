@@ -18,17 +18,21 @@ import { ClickLayer, mountBar } from './core/metronome.js';
 import { PatternLayer } from './core/notation.js';
 import { PolyLayer } from './core/poly.js';
 import { ScoreLayer } from './modules/songs/scorelayer.js';
+import { syncKits, cleanSamples } from './core/kits.js';
 import home from './modules/home/view.js';
 import rudiments from './modules/rudiments/view.js';
 import techniques from './modules/techniques/view.js';
 import rhythm from './modules/rhythm/view.js';
 import songs from './modules/songs/view.js';
+import sounds from './modules/sounds/view.js';
 import log from './modules/log/view.js';
 import data from './modules/data/view.js';
 
-const MODULES = { home, rudiments, techniques, rhythm, songs, log, data };
+const MODULES = { home, rudiments, techniques, rhythm, songs, sounds, log, data };
 
 load();
+syncKits();                          // your own drum kits join the built-in ones
+cleanSamples().catch(() => {});      // tidy up sound files of deleted kits
 const transport = new Transport();
 const app = {
   transport,
@@ -73,6 +77,9 @@ function route() {
   view.innerHTML = '';
   mod.mount(view, app, rest);
   document.querySelectorAll('#nav a').forEach(a => a.setAttribute('aria-current', String(a.getAttribute('href') === '#' + mod.id)));
+  // On a phone the section names scroll sideways: bring the current one into sight.
+  const nav = document.getElementById('nav'), here = nav.querySelector('[aria-current=true]');
+  if (here) nav.scrollLeft = here.offsetLeft - nav.offsetLeft - (nav.clientWidth - here.offsetWidth) / 2;
   document.title = mod.id === 'home' ? "Drummer's Toolkit" : `${mod.title} · Drummer's Toolkit`;
   scrollTo(0, 0);
 }

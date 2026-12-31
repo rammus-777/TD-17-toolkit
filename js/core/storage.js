@@ -33,10 +33,11 @@ function fresh() {
       bpm: 80, meter: [4, 4], perBeat: 1, accent: true,
       volume: 0.8, clickVolume: 0.7, clickSound: 'beep',
       countIn: true, clickWithPattern: true,
-      kit: 'metal'   // drum sounds for grooves (see KITS in kit.js)
+      kit: 'metal',  // drum sounds for grooves (see KITS in kit.js)
+      hiddenKits: [] // kits you've taken out of the kit menus (Sounds screen)
     },
     sessions: [],   // { id, at (ms timestamp), item, name, bpm, unit, rating, minutes, note }
-    custom: { techniques: [] }, // things you create: your own techniques (more later)
+    custom: { techniques: [], kits: [] }, // things you create: techniques, drum kits (kits.js)
     songs: [],      // your song library (details only; audio lives in media.js)
     ui: {}
   };
@@ -61,7 +62,8 @@ function upgrade(d) {
     schema: SCHEMA,
     settings: { ...f.settings, ...(d.settings || {}) },
     sessions: Array.isArray(d.sessions) ? d.sessions : [],
-    custom: { techniques: Array.isArray(d.custom?.techniques) ? d.custom.techniques : [] },
+    custom: { techniques: Array.isArray(d.custom?.techniques) ? d.custom.techniques : [],
+      kits: Array.isArray(d.custom?.kits) ? d.custom.kits.filter(k => k?.id && k.pieces) : [] },
     // (Song status "practising" was renamed "practicing" in December 2026.)
     songs: Array.isArray(d.songs) ? d.songs.map(s => s.status === 'practising' ? { ...s, status: 'practicing' } : s) : [],
     ui: { ...(d.ui || {}) }
@@ -85,6 +87,7 @@ addEventListener('pagehide', () => { if (saveTimer) writeNow(); });
 export const store = {
   get data() { return data; },
   get settings() { return data.settings; },
+  save,
   set(key, value) { data.settings[key] = value; save(); },
   ui(key, value) { if (value === undefined) return data.ui[key]; data.ui[key] = value; save(); },
 

@@ -50,7 +50,10 @@ offline once it has been opened once.
   or "every snare in the song/loop", then change them to any drum sound,
   accent/ghost them, move them, set how long cymbals ring, change a
   beat's feel (16ths, triplets, 16th triplets, 32nds), with undo.
-- **Practice log**: rate each session (Rough → Effortless). A chart shows
+- **Sounds**: manage your drum kits. Choose which ones the kit menus list,
+  copy a kit and swap, tune or level single sounds, use your own sound
+  files, load a whole sample pack from one .zip, and save a kit as one file.
+- **Practice Log**: rate each session (Rough → Effortless). A chart shows
   your best clean tempo over time for each rudiment.
 - **Backup**: save everything as one file and load it on another device.
   Loading keeps a copy of the old data so it can be undone.
@@ -67,12 +70,15 @@ js/core/                   shared machinery every section uses
   metronome.js             the click layer and the bottom bar
   notation.js              the pattern language, strokes, the pattern player
   render.js                draws patterns as notation (uses VexFlow)
+  kits.js                  your own kits: recipes, sound files, .zip import/export
+  oneshot.js               one sound file → one clean drum hit (also reads AIFF)
+  zip.js                   reading and writing .zip files
   storage.js               saving, loading, backups
   kit.js                   drum-kit grids (hi-hat, snare, kick …) → notes and strokes
   poly.js                  the polyrhythm layer
   practice.js              shared play button and practice-log panel
 js/modules/                one folder per section of the app
-  home/ rudiments/ techniques/ rhythm/ log/ data/
+  home/ rudiments/ techniques/ rhythm/ songs/ sounds/ log/ data/
   rudiments/data.js        the 40 PAS rudiments
   rudiments/hybrids.js     the 52 Vic Firth hybrids
 vendor/vexflow-bravura.js  notation library (MIT licence, bundled for offline use)

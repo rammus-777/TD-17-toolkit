@@ -3,6 +3,38 @@
 Plain-language reasons behind the Toolkit's design, newest first.
 When something changes, add an entry rather than editing an old one.
 
+## December 2026: Sounds section and custom kits
+
+**A kit is a recipe, with two adjustments per sound.** Every kit is fully
+modular: any sound can come from any built-in kit or from a file. Beyond
+swapping there's only pitch and volume. Those fix most "almost right"
+sounds; EQ, compression and layering belong in a DAW, and the result can
+be loaded here as a file. Only differences from the starting kit are
+stored, so a kit is small, never lacks a sound, and keeps up when built-in
+sounds improve.
+
+**Built-in kits can be hidden, not changed or deleted.** "Customize" makes
+a copy, so there's always an original to go back to.
+
+**Pitch on built-in sounds changes the synthesis**, not a recording: every
+frequency is multiplied, so a lower snare keeps its length. On your own
+files it's playback speed, as in a simple sampler, so lower is also longer.
+
+**One file = a .zip** with `kit.json` and WAV files. Any computer can open
+it, and most free sample packs are .zips too, so one importer does both.
+File names suggest which file is which drum; you check before it's made.
+
+**Files are trimmed and levelled when loaded.** Silence before the hit
+would make a drum late against the click, and packs are recorded at very
+different levels.
+
+**Ableton's packs can't be read directly.** .alp files install only
+through Live, and Live's own AIFF files can be encrypted (codec "able").
+Decoders exist, but getting around that protection isn't something the
+Toolkit should do. Exporting from Live as WAV works.
+Sources: https://help.ableton.com/hc/en-us/articles/115001930644 and
+https://ffmpeg.org/pipermail/ffmpeg-devel/2019-September/250568.html
+
 ## December 2026: MusicBrainz ranks album versions first; Spotify sign-in removed
 
 **Why lookups showed live versions.** In MusicBrainz every performance is

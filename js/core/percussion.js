@@ -88,6 +88,7 @@ for (const [k, p] of Object.entries(PERCUSSION)) {
     }
     const ctx = audio.ctx;
     const src = ctx.createBufferSource(); src.buffer = buf;
+    src.playbackRate.value = audio.tune;   // custom kits can tune a sound up or down (1 = as recorded)
     // A softer hit isn't just quieter, it's duller: close a low-pass filter
     // a little as the hit gets softer.
     const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 3500 + 16500 * Math.min(1, v);

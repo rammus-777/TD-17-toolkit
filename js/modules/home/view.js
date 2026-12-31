@@ -23,7 +23,7 @@ export default {
           <p>Practice rudiments with notation and playback, keep the metronome running from any screen, and log each session to watch your tempos climb.</p>
           <div class="trow">
             <a class="primary btnlink" href="#rudiments">${last ? `Continue: ${esc(last.name)}` : 'Start with the rudiments'}</a>
-            <a class="btnlink" href="#log">Practice log</a>
+            <a class="btnlink" href="#log">Practice Log</a>
           </div>
           ${recent ? `<p class="hint">Last session: ${esc(recent.name)} at ${esc(recent.unit)} = ${esc(recent.shown)}, ${fmtDay(recent.at)}.</p>` : ''}
         </section>
@@ -34,7 +34,8 @@ export default {
             <a class="mod" href="#techniques"><b>Techniques</b><span>Blast beats, double bass and your own techniques, with speed ladders</span></a>
             <a class="mod" href="#rhythm"><b>Rhythm Lab</b><span>Polyrhythms: two layers, a circle to watch and a grid to count</span></a>
             <a class="mod" href="#songs"><b>Songs</b><span>Your song library with journal and Spotify, plus the Stem lab: split songs, play drumless, slow down, loop</span></a>
-            <a class="mod" href="#log"><b>Practice log</b><span>Sessions, ratings and your best clean tempo over time</span></a>
+            <a class="mod" href="#sounds"><b>Sounds</b><span>Your drum kits: swap and tune single sounds, load your own files, choose what the kit menus list</span></a>
+            <a class="mod" href="#log"><b>Practice Log</b><span>Sessions, ratings and your best clean tempo over time</span></a>
             <a class="mod" href="#data"><b>Backup</b><span>Save or load your data to move it between devices</span></a>
           </div>
           <h2>Coming next</h2>
