@@ -40,11 +40,12 @@ import { INSTRUMENTS, ALL_SOUNDS, KIT_SOUNDS, PERC_SOUNDS, voiceFor } from '../.
 import { loadPercussion } from '../../core/percussion.js';
 import { renderPattern } from '../../core/render.js';
 import * as ds from './drumscore.js';
+import { LATIN_SETS } from './transcribe-core.js';
 
 const RING_CHOICES = [[null, 'Let ring'], [0.25, '1/16 note'], [0.5, '1/8 note'], [1, '1 beat'], [2, '2 beats'], [4, '4 beats']];
 const UNDO_MAX = 100;
-// The Latin percussion listener isn't good enough yet, so its tick box is hidden.
-const LATIN_READY = false;
+// Set to false to hide the Latin percussion listener (its model file is then unused).
+const LATIN_READY = true;
 
 export class DrumPanel {
   /** box: the panel's element. ctx: { song, app, player, onChange(), wave } */
@@ -255,15 +256,21 @@ export class DrumPanel {
     this.loop();
   }
 
-  /* Listening for Latin percussion is a choice per song, off by default:
-     on a song without any, it could mistake toms for congas. */
+  /* Listening for Latin percussion is a choice per song, one instrument at
+     a time and all off by default: the listener imagines instruments that
+     aren't there, so it only reports the ones you say are. */
   latinBox() {
     if (!LATIN_READY) return '';
-    return `<label class="chk latin"><input type="checkbox" id="dLatin" ${this.song.latin ? 'checked' : ''}> This song has Latin percussion (experimental)</label>`;
+    const on = this.song.latin || [];
+    return `<details class="latin" ${on.length ? 'open' : ''}><summary>Latin percussion (experimental)</summary>
+      <p class="hint">Tick only what you can hear in this song. Mistakes are common, so check these notes.</p>
+      <div class="latinlist">${LATIN_SETS.map(x =>
+        `<label class="chk"><input type="checkbox" data-latin="${x.id}" ${on.includes(x.id) ? 'checked' : ''}> ${x.name}</label>`).join('')}</div>
+    </details>`;
   }
   bindLatin() {
-    const c = this.box.querySelector('#dLatin');
-    if (c) c.onchange = () => { this.song.latin = c.checked; this.onChange?.(); };
+    const boxes = [...this.box.querySelectorAll('[data-latin]')];
+    for (const c of boxes) c.onchange = () => { this.song.latin = boxes.filter(b => b.checked).map(b => b.dataset.latin); this.onChange?.(); };
   }
 
   confirm(btn, text, fn) {
@@ -649,7 +656,7 @@ export class DrumPanel {
         };
         worker.onerror = e => fail(new Error(e.message || 'the transcriber stopped unexpectedly'));
         const [L, R] = channels.map(c => new Float32Array(c));
-        worker.postMessage({ left: L, right: R, latin: LATIN_READY && !!s.latin }, [L.buffer, R.buffer]);
+        worker.postMessage({ left: L, right: R, latin: LATIN_READY ? s.latin || [] : [] }, [L.buffer, R.buffer]);
       });
       worker.terminate(); this.job = null;
       let hits = result.hits.map(h => ({ ...h, t: h.t + shift }));

@@ -4,7 +4,8 @@
 I found no free, annotated recordings of real Latin percussion, so this builds
 some: single recorded hits (VCSL, CC0, and General MIDI sound banks; sfr.py plays
 those) placed in clave, cascara and random rhythms, over TD-17 grooves and simple
-piano and bass notes. One sound bank is held back to test on instruments the
+piano and bass notes. Round 2 adds clips where the instruments play their usual
+salsa parts together, as a band does. One sound bank is held back to test on instruments the
 model has never heard. It's still not the same as a real band.
 """
 # makes practice material for the Latin percussion listener: recorded single hits
@@ -36,6 +37,10 @@ def bank(srcs):
 # common rhythms, as 16ths over two bars of 4 (index lists); everything else is random
 CLAVE=[[0,6,12,20,24],[4,8,16,22,28],[0,6,14,20,24],[4,8,16,22,30]]
 CASC=[0,4,6,10,12,16,18,20,24,28,30]
+# what each instrument typically plays in a salsa section, on the same 32-step grid
+E8=list(range(0,32,2));two=lambda b:b+[i+16 for i in b]
+PART={0:{0:two([4]),1:two([12,14]),2:[28,30]},3:{3:[i for i in E8 if i%16!=12],4:two([12])},5:{5:[14,30],6:two([12])},7:{7:two([0,4,6,8,12,14])},8:{8:two([0,6,8]),9:two([4,12])},
+      11:{11:CASC},12:{12:two([0,4,6,8,12,14])},13:{13:E8},14:{14:two([4,12])},15:{15:two([4,6,12])}}
 def tone(rng,n,fs=44100):
     out=np.zeros(n,np.float32);t0=0
     root=rng.integers(36,48)
@@ -46,10 +51,12 @@ def tone(rng,n,fs=44100):
             out[t0:t0+k]+=(w*np.exp(-t*rng.uniform(2,9))*np.minimum(1,t*300)).astype(np.float32)
         t0+=d
     return out/ (abs(out).max()+1e-6)
-def clip(rng,B,back,dur=10.):
+def clip(rng,B,back,dur=10.,ens=None):
+    ens=rng.random()<.6 if ens is None else ens
     fs=44100;n=int(dur*fs);x=np.zeros(n+66150*2,np.float32);ev=[]
     bpm=rng.uniform(75,215);st=60/bpm/4 if bpm<140 else 60/bpm/2
-    fams=[] if rng.random()<.12 else rng.choice(len(FAM),rng.integers(1,5),replace=False,p=np.array([.2,.13,.14,.12,.06,.1,.05,.08,.06,.03,.03]))
+    k0=int(rng.integers(32));t0=rng.uniform(0,st)
+    fams=[] if rng.random()<.12 else rng.choice(len(FAM),rng.integers(3,7) if ens else rng.integers(1,5),replace=False,p=np.array([.2,.13,.14,.12,.06,.1,.05,.08,.06,.03,.03]))
     for fi in fams:
         src=list(B);rng.shuffle(src);src=next((s for s in src if all(c in B[s] or c==0 for c in FAM[fi])),None)
         if src is None:continue
@@ -60,6 +67,16 @@ def clip(rng,B,back,dur=10.):
             hits[c]=a
         r=rng.random();pat=(CLAVE[rng.integers(4)] if FAM[fi][0]==10 and r<.8 else CASC if FAM[fi][0] in(5,7) and r<.3 else list(np.where(rng.random(32)<rng.choice([.25,.4,.6,1.]))[0]))
         acc=rng.uniform(.3,1,32);who=rng.integers(len(cs),size=32);k=int(rng.integers(32));t=rng.uniform(0,st)
+        if ens:                          # everyone starts together, as a band does
+            k,t=k0,t0;play=PART.get(cs[0] if cs else -1) or ({10:CLAVE[rng.integers(4)]} if cs==[10] else None)
+            if play and rng.random()<.85:
+                if cs==[7] and rng.random()<.3:play={7:CASC}
+                pat=[]
+                for c,ii in play.items():
+                    if c in cs:
+                        for i in ii:
+                            if rng.random()<.93 and i not in pat:pat.append(i);who[i]=cs.index(c)
+                if rng.random()<.5:pat+=[int(i) for i in rng.integers(0,32,rng.integers(1,6))]
         while t<dur-.05:
             i=k%32
             if i in pat:
@@ -73,13 +90,14 @@ def clip(rng,B,back,dur=10.):
     if rng.random()<.5:x+=tone(rng,n)*10**(rng.uniform(-26,-5)/20)
     x*=10**(rng.uniform(-14,0)/20)/(abs(x).max()+1e-5);return features(x).astype(np.float16),ev
 def job(a):
-    seed,N,srcs,backs=a;rng=np.random.default_rng(seed);B=bank(srcs);return [clip(rng,B,backs) for _ in range(N)]
+    seed,N,srcs,backs,ens=a;rng=np.random.default_rng(seed);B=bank(srcs);return [clip(rng,B,backs,ens=ens) for _ in range(N)]
 if __name__=='__main__':
     from multiprocessing import Pool
     ok=pickle.load(open('egmd/ok.pkl','rb'));bad={'Compact Lite (w/ Tambourine HH)','Dark Hybrid','More Cowbell (Pop-Rock)','JingleStacks (2nd Hi-Hat)','Custom1','Custom2','Custom3'}
     bk={s:['egmd/w/'+x['audio_filename'].replace('/','__') for x in ok if x['split']==s and x['kit_name'] not in bad] for s in('train','test')}
     np_=int(sys.argv[1]);import time;t=time.time()
     with Pool(np_) as p:
-        for name,srcs,N,b,s0 in(('holdout_test',('gu',),20,'test',900),('holdout_train',('vcsl','fluid'),250,'train',100),('all_train',('vcsl','fluid','gu','tim'),250,'train',500)):
-            J=16 if 'train' in name else 8
-            r=[c for l in p.imap(job,[(s0+i,N,srcs,bk[b]) for i in range(J)]) for c in l];pickle.dump(r,open(f'lat_{name}.pkl','wb'),protocol=5);print(name,len(r),int(time.time()-t),flush=True)
+        # name, sound banks, clips per job, TD-17 recordings, random seed, band patterns (None = in 60% of clips)
+        for name,srcs,N,b,s0,ens in(('test',('gu',),20,'test',1900,None),('round1',('vcsl','fluid'),250,'train',100,False),('round2',('vcsl','fluid'),250,'train',1100,None)):
+            J=8 if name=='test' else 16
+            r=[c for l in p.imap(job,[(s0+i,N,srcs,bk[b],ens) for i in range(J)]) for c in l];pickle.dump(r,open(f'lat_{name}.pkl','wb'),protocol=5);print(name,len(r),int(time.time()-t),flush=True)

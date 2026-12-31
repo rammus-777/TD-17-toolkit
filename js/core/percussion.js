@@ -41,7 +41,7 @@ export const PERCUSSION = {
   cowbell:       { name: 'Cowbell',          short: 'CB', key: 'g/5/t2', midi: 56, peak: 0.55 },
   agogoHigh:     { name: 'High agogo',       short: 'AH', key: 'b/5/t2', midi: 67, peak: 0.5 },
   agogoLow:      { name: 'Low agogo',        short: 'AL', key: 'a/5/t2', midi: 68, peak: 0.5 },
-  claves:        { name: 'Claves',           short: 'Cl', key: 'a/5/x2', midi: 75, peak: 0.6 },
+  claves:        { name: 'Claves',           short: 'Cv', key: 'a/5/x2', midi: 75, peak: 0.6 },
   woodblockHigh: { name: 'High wood block', row: 'High block',  short: 'WH', key: 'b/5/x2', midi: 76, peak: 0.6 },
   woodblockLow:  { name: 'Low wood block', row: 'Low block',   short: 'WL', key: 'g/5/x2', midi: 77, peak: 0.6 },
   guiroShort:    { name: 'Güiro, short',     short: 'GS', key: 'd/4/x2', midi: 73, peak: 0.55 },

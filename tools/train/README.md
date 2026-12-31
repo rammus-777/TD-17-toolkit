@@ -6,7 +6,7 @@ The app hears drums with small neural networks (in `models/`):
 |---|---|---|
 | `adtof-*.onnx` | 5 broad sounds | the ADTOF authors; converted by `tools/build_adtof_onnx.py` |
 | `drums-*.onnx` | 13 drums, and how hard each was hit | the scripts here |
-| `latin-*.onnx` | 16 Latin percussion sounds (not good enough yet, so not in the app) | the scripts here |
+| `latin-*.onnx` | 16 Latin percussion sounds (experimental) | the scripts here |
 
 You never need these scripts to use the app. They're kept so the models can be
 rebuilt or improved. They're working scripts, denser than the rest of the
@@ -59,10 +59,25 @@ Still weak on real drums: which tom it was, the ride bell, and pedal hi-hat.
 Splash and china aren't separate sounds in the training data, so they come out
 as crash.
 
-Latin percussion, on computer-assembled music with instruments it had never
-heard: right sound 0.64, right instrument (ignoring which drum of a pair) 0.78.
-**It has not been tested on real Latin recordings.** On drum kits with no Latin
-percussion it imagines about 13 hits a minute. And on one simple clip (claves,
-congas and cowbell, nothing else) it missed every clave and most cowbells, and
-took every low conga for a high one. So it's switched off in the app
-(`LATIN_READY` in `js/modules/songs/drumedit.js`).
+## Latin percussion results
+
+On computer-assembled band music, using a sound bank it had never heard:
+
+| | First version | Now | Now, with the song's instruments ticked |
+|---|---|---|---|
+| Right sound | 0.52 | 0.63 | 0.71 |
+| Right instrument (ignoring which drum of a pair) | 0.61 | 0.71 | 0.80 |
+
+The first version is measured on 80 of the 160 test clips. The first two columns
+use a threshold of 0.4, the last uses the app's 0.3. That threshold and the rules
+for telling high from low were chosen on this same music; on the 40 clips held back
+from choosing the high/low rules, the last column is 0.71 and 0.81.
+
+**It has not been tested on real Latin recordings.** Weakest: triangle, guiro, low
+bongo and agogo bells. On drum kits with no percussion it imagines about 39 hits a
+minute if everything is ticked, mostly high bongo and cowbell, which is why the app
+asks you to tick only what the song has.
+
+What made the difference: practice clips where the instruments play their usual
+salsa parts together (round 2 in `6_latin_data.py`), and choosing high or low by
+comparing the hits within a song (`settlePairs` in `transcribe-core.js`).

@@ -60,13 +60,28 @@ export const TRUST = { 11: 0.75 };
    muted triangle. Change them in Editing mode. */
 export const LATIN = ['congaSlap', 'congaHigh', 'congaLow', 'bongoHigh', 'bongoLow', 'timbaleHigh', 'timbaleLow',
   'cowbell', 'agogoHigh', 'agogoLow', 'claves', 'woodblockHigh', 'guiroShort', 'shaker', 'tambourine', 'triangle'];
-export const LATIN_SETS = [[0, 1, 2], [3, 4], [5, 6], [7], [8, 9], [10], [11], [12], [13], [14], [15]].map(of => ({ of, min: 0.4 }));
+// Grouped by instrument. The person ticks which ones a song has (by `id`),
+// because the model imagines instruments that aren't there.
+export const LATIN_SETS = [
+  { id: 'conga', name: 'Congas', of: [0, 1, 2] },
+  { id: 'bongo', name: 'Bongos', of: [3, 4] },
+  { id: 'timbale', name: 'Timbales', of: [5, 6] },
+  { id: 'cowbell', name: 'Cowbell', of: [7] },
+  { id: 'claves', name: 'Claves', of: [10] },
+  { id: 'guiro', name: 'Güiro', of: [12] },
+  { id: 'shaker', name: 'Shaker, maracas or cabasa', of: [13] },
+  { id: 'woodblock', name: 'Wood block', of: [11] },
+  { id: 'agogo', name: 'Agogo bells', of: [8, 9] },
+  { id: 'tambourine', name: 'Tambourine', of: [14] },
+  { id: 'triangle', name: 'Triangle', of: [15] }
+].map(s => ({ ...s, min: 0.3 }));
 /* The drum models have never heard of congas, so they call them toms (and a
    cowbell a ride bell). Where a percussion hit lands on the same moment as
    one of these, the drum hit is dropped. */
 const LOOKALIKE = {};
 for (const s of ['congaSlap', 'congaHigh', 'congaLow', 'bongoHigh', 'bongoLow', 'timbaleHigh', 'timbaleLow']) LOOKALIKE[s] = ['tomHigh', 'tomMid', 'tomFloor', 'sideStick'];
 for (const s of ['cowbell', 'agogoHigh', 'agogoLow', 'claves', 'woodblockHigh']) LOOKALIKE[s] = ['rideBell', 'sideStick', 'tomHigh'];
+LOOKALIKE.claves.push('rimshot');   // in tests, claves were often heard as a rimshot too
 /** Kit hits + percussion hits → one list, without the mistaken doubles. */
 export function merge(kit, latin) {
   const kept = kit.filter(k => !latin.some(p => Math.abs(p.t - k.t) <= 0.03 && LOOKALIKE[p.s]?.includes(k.s)));
@@ -112,6 +127,79 @@ export function decode(act, frames, width, sets, trust = {}) {
     }
   }
   return hits.sort((a, b) => a.t - b.t);
+}
+
+/* ---------- high or low drum? ----------
+   The Latin model hears "a conga" well, but often picks the wrong one of the
+   pair: one player's low conga can be tuned like another's high conga. A
+   listener would compare the two within the song, so we do the same. Measure
+   the main pitch of every conga hit, then see whether those pitches fall
+   into two clear groups. If so, the upper group is the high drum and the
+   lower group the low one. If not, it's probably one drum, and the model's
+   own answer stands. On test music with both drums playing, the right drum
+   went from 61% to 77% of hits. */
+const PAIRS = [   // output numbers, and the range (Hz) to look for the pitch in
+  { high: 1, low: 2, from: 120, to: 450 },     // congas (slaps are left alone)
+  { high: 3, low: 4, from: 220, to: 1500 },    // bongos
+  { high: 5, low: 6, from: 150, to: 900 }      // timbales
+];
+const median = a => {
+  const s = Float64Array.from(a).sort(), m = s.length >> 1;
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+};
+
+/** The main pitch of what STARTED at time t, in semitones, or null if nothing did. */
+function pitchAt(spec, frames, t, bands) {
+  const k = Math.round(t * FPS);
+  const mean = (band, a, b) => {
+    a = Math.max(0, Math.min(frames - 1, a)); b = Math.max(a + 1, Math.min(frames, b));
+    let v = 0; for (let f = a; f < b; f++) v += spec[f * N_BANDS + band];
+    return v / (b - a);
+  };
+  // Just after the hit minus just before it, so notes already ringing cancel out.
+  const rise = bands.map(b => mean(b.i, k + 2, k + 9) - mean(b.i, k - 5, k - 1));
+  let j = 0; for (let i = 1; i < rise.length; i++) if (rise[i] > rise[j]) j = i;
+  if (rise[j] <= 0.02) return null;
+  // Average the peak with its neighbors: finer than one band (a semitone).
+  let sum = 0, weight = 0;
+  for (let i = Math.max(0, j - 1); i <= Math.min(rise.length - 1, j + 1); i++) {
+    const w = Math.max(0, rise[i]); sum += w * bands[i].semitone; weight += w;
+  }
+  return sum / weight;
+}
+
+/** The best place to cut a list of pitches in two, or null if they don't form two groups. */
+function twoGroups(pitches) {
+  if (pitches.length < 6) return null;           // too few to compare
+  const s = Float64Array.from(pitches).sort(), n = s.length;
+  // How far the group is from its middle; one stray pitch can only count so much.
+  const cost = (g, m) => g.reduce((c, x) => c + Math.min(9, (x - m) ** 2), 0);
+  let best = null;
+  for (let i = 2; i < n - 1; i++) {
+    const a = s.subarray(0, i), b = s.subarray(i), ma = median(a), mb = median(b), c = cost(a, ma) + cost(b, mb);
+    if (!best || c < best.c) best = { c, i, ma, mb };
+  }
+  const { i, ma, mb } = best, gap = mb - ma;
+  const spread = median([...s].map((x, k) => Math.abs(x - (k < i ? ma : mb)))) + 0.15;
+  // Two drums means: at least 1.5 semitones apart, much further than each
+  // group's own spread, and each with a fair share (20%) of the hits.
+  if (gap < 1.5 || gap / spread < 5 || Math.min(i, n - i) / n < 0.2) return null;
+  return (s[i - 1] + s[i]) / 2;
+}
+
+/** Correct high/low in hits from decode() on the Latin model (changes them in place). */
+export function settlePairs(hits, spec, frames) {
+  const centers = filterbank().map(({ start, weights }, i) => {
+    let hz = 0; weights.forEach((w, b) => { hz += w * (start + b) * RATE / NFFT; });
+    return { i, hz, semitone: 12 * Math.log2(Math.max(1, hz)) };
+  });
+  for (const { high, low, from, to } of PAIRS) {
+    const bands = centers.filter(b => b.hz >= from && b.hz <= to);
+    const mine = hits.filter(h => h.c === high || h.c === low).map(h => ({ h, p: pitchAt(spec, frames, h.t, bands) }));
+    const cut = twoGroups(mine.filter(m => m.p !== null).map(m => m.p));
+    if (cut !== null) for (const { h, p } of mine) if (p !== null) h.c = p > cut ? high : low;
+  }
+  return hits;
 }
 
 /* ---------- the 84-band filterbank (as madmom builds it) ---------- */
