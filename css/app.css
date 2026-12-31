@@ -81,7 +81,10 @@ input[type=number]{width:5em}
 .best{margin:0;text-align:right}.best span{display:block;color:var(--mute);font-size:14px}
 .paper{position:relative;margin-top:16px;background:#fff;color:#151515;border-radius:12px;border:1px solid var(--line);padding:6px 4px;overflow-x:auto}
 .score{min-height:180px}
-.chk.latin{margin-top:10px}
+details.latin{margin-top:10px}
+details.latin summary{cursor:pointer;line-height:44px}
+.latinlist input{flex-shrink:0}
+.latinlist{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));column-gap:12px}
 .stafftitle{margin:4px 10px 0;font-size:.8rem;color:#444}
 .score svg .on, .score svg .on *{fill:#d4202a;stroke:#d4202a}
 .countin{position:absolute;top:8px;right:12px;margin:0;font:700 20px "Barlow Condensed",sans-serif;color:#d4202a}

@@ -3,6 +3,20 @@
 Plain-language reasons behind the Toolkit's design, newest first.
 When something changes, add an entry rather than editing an old one.
 
+## December 2026: Listening for Latin percussion, second try
+
+**You tick which Latin instruments a song has.** The listener learned from
+computer-assembled music, because we found no free annotated recordings of
+the real thing, and it imagines instruments that aren't there. Reporting
+only the ticked ones, and listening a bit more sensitively for those, took
+its score from 0.63 to 0.71 on test music.
+
+**High or low conga is decided by comparing, not by pitch alone.** One
+player's low conga can be tuned like another's high one, so the first
+version took every low conga for a high one. Now the app sorts all the
+conga hits in a song by pitch; if they form two clear groups, those are the
+two drums. Same for bongos and timbales.
+
 ## December 2026: Hearing 13 drums, and Latin percussion sounds
 
 **Two models are better than one.** ADTOF only knows five broad sounds.
