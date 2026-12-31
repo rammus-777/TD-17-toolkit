@@ -133,6 +133,8 @@ function makeNote(Flow, n) {
   const above = t => new Flow.Annotation(t).setVerticalJustification(Flow.Annotation.VerticalJustify.TOP).setFont('Arial', 10, 'normal');
   if (n.open) note.addModifier(above('o'), 0);
   if (n.choke) note.addModifier(above('choke'), 0);
+  // Percussion staff: each note's short code underneath (one line per drum).
+  for (const t of n.labels || []) note.addModifier(new Flow.Annotation(t).setVerticalJustification(Flow.Annotation.VerticalJustify.BOTTOM).setFont('Arial', 10, 'bold'), 0);
   if (n.diddle) note.addModifier(new Flow.Tremolo(1), 0);
   if (n.buzz) note.addModifier(new Flow.Tremolo(3), 0);
 

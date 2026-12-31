@@ -215,11 +215,12 @@ const CODE = { 1: ['16', false], 2: ['8', false], 3: ['8', true], 4: ['4', false
 /**
  * Bars [fromBar, toBar) → { pattern: { notes, length }, ids: [[noteIds] per pattern note] }
  * Bar 0 starts at beat 0 (the song's first downbeat).
+ * `want` picks which notes to include (default: all of them).
  */
-export function notation(score, fromBar, toBar) {
+export function notation(score, fromBar, toBar, want = () => true) {
   const bpb = beatsPerBar(score.meter);
   const b0 = fromBar * bpb, b1 = toBar * bpb;
-  const inRange = score.notes.filter(n => n.b >= b0 - 1e-6 && n.b < b1 - 1e-6);
+  const inRange = score.notes.filter(n => n.b >= b0 - 1e-6 && n.b < b1 - 1e-6 && want(n));
   const notes = [], ids = [];
   const push = (beat, code, dotted, tuplet, chord) => {
     const keys = [...new Set(chord.map(n => INSTRUMENTS[n.s]?.key || 'c/5'))];
@@ -231,6 +232,7 @@ export function notation(score, fromBar, toBar) {
       ghost: chord.length > 0 && chord.every(n => n.d === 'ghost'),
       open: chord.some(n => INSTRUMENTS[n.s]?.open),
       choke: chord.some(n => n.ring != null),
+      labels: [...new Set(chord.map(n => INSTRUMENTS[n.s]?.short).filter(Boolean))],
       dur: code === '4' ? 1 : 0.5
     });
     ids.push(chord.map(n => n.id));
@@ -259,6 +261,23 @@ export function notation(score, fromBar, toBar) {
     }
   }
   return { pattern: { notes, length: b1 - b0 }, ids };
+}
+
+/**
+ * The same bars as one or two staves: the drum kit, and (if the song has
+ * any) Latin percussion on its own staff with a key. Two staves because
+ * congas and toms would otherwise fight over the same lines.
+ */
+export function staves(score, fromBar, toBar) {
+  const perc = n => !!INSTRUMENTS[n.s]?.perc;
+  const used = [...new Set(score.notes.filter(perc).map(n => n.s))];
+  const out = [];
+  if (!used.length || score.notes.some(n => !perc(n))) out.push(notation(score, fromBar, toBar, n => !perc(n)));
+  if (used.length) {
+    const key = ALL_SOUNDS.filter(s => used.includes(s)).map(s => `${INSTRUMENTS[s].short} = ${INSTRUMENTS[s].name}`).join(' · ');
+    out.push({ ...notation(score, fromBar, toBar, perc), title: 'Percussion', key });
+  }
+  return out;
 }
 
 /* =====================================================================

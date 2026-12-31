@@ -82,7 +82,7 @@ export const audio = {
 // seconds. Exponential fades sound natural, but can't reach exactly 0.
 // Where drum sounds go: normally the kit bus (Kit volume). playHit() can
 // point them at a per-hit gain instead, to choke a cymbal at a set time.
-const outBus = () => audio.voiceDest || audio.kitBus;
+export const outBus = () => audio.voiceDest || audio.kitBus;
 
 function envelope(t, peak, decay, dest) {
   const g = audio.ctx.createGain();
@@ -93,7 +93,7 @@ function envelope(t, peak, decay, dest) {
 }
 
 // Filtered noise burst (snare wires, hi-hat).
-function noiseHit(t, type, freq, peak, decay, dest) {
+export function noiseHit(t, type, freq, peak, decay, dest) {
   const src = audio.ctx.createBufferSource();
   src.buffer = audio.noise;
   const f = audio.ctx.createBiquadFilter();
@@ -103,7 +103,7 @@ function noiseHit(t, type, freq, peak, decay, dest) {
 }
 
 // Pitched tone that can sweep from f0 to f1 (drum shells, kick, click).
-function tone(t, wave, f0, f1, peak, decay, dest) {
+export function tone(t, wave, f0, f1, peak, decay, dest) {
   const o = audio.ctx.createOscillator();
   o.type = wave;
   o.frequency.setValueAtTime(f0, t);
@@ -347,7 +347,15 @@ export const voices = {
   hhOpenRock(t, v) { metal(t, v * 0.42, 0.5, 6000); noiseHit(t, 'highpass', 7500, v * 0.22, 0.45, roomBus()); },
   rideBell(t, v) { partials(t, 'sine', [990, 1520, 2380], { type: 'highpass', freq: 700 }, v * 0.42, 0.7); },
   rideBellMetal(t, v) { partials(t, 'sine', [1050, 1660, 2510, 3330], { type: 'highpass', freq: 800 }, v * 0.48, 0.6); },
-  sideStick(t, v) { tone(t, 'triangle', 1750, 1100, v * 0.5, 0.04); noiseHit(t, 'bandpass', 2600, v * 0.35, 0.03); },
+  sideStick(t, v) { tone(t, 'triangle', 1750, 1100, v * 0.8, 0.04); noiseHit(t, 'bandpass', 2600, v * 0.6, 0.03); },
+  /* Rimshot: stick on the head and the rim at once. The snare plus a loud,
+     ringing crack from the rim, which is what sets it apart. */
+  rimshot(t, v) {
+    voices.sn(t, v);
+    tone(t, 'triangle', 480, 420, v * 0.6, 0.09);
+    tone(t, 'square', 1650, 1350, v * 0.16, 0.04);
+    noiseHit(t, 'bandpass', 3400, v * 0.6, 0.035);
+  },
   splash(t, v) { metal(t, v * 0.4, 0.45, 6000); noiseHit(t, 'highpass', 6500, v * 0.28, 0.35); },
   chinaRock(t, v) {
     partials(t, 'square', [380, 503, 655, 821, 1040], { type: 'bandpass', freq: 3000, q: 0.8 }, v * 0.35, 0.3 + v * 0.3, roomBus());

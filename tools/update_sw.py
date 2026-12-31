@@ -27,7 +27,7 @@ import json             # writes the list in a format JavaScript can read
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent   # the app folder (one up from tools/)
-FOLDERS = ["css", "js", "icons", "vendor"]       # folders the app loads files from
+FOLDERS = ["css", "js", "icons", "vendor", "sounds"]       # folders the app loads files from
 TOP_FILES = ["index.html", "manifest.webmanifest"]
 SKIP = {".txt", ".md", ".py"}                    # licence and notes aren't needed offline
 # Big files only needed for splitting songs into stems (about 30 MB). They

@@ -36,7 +36,8 @@ import { media, unpackPCM } from '../../core/media.js';
 import { decodeFile, saveBlob, fileName, fmtTime, RATE, cssColor } from '../../core/audiofile.js';
 import { detectTempo } from '../../core/bpm.js';
 import { playHit, audio } from '../../core/audio.js';
-import { INSTRUMENTS, ALL_SOUNDS, voiceFor } from '../../core/kit.js';
+import { INSTRUMENTS, ALL_SOUNDS, KIT_SOUNDS, PERC_SOUNDS, voiceFor } from '../../core/kit.js';
+import { loadPercussion } from '../../core/percussion.js';
 import { renderPattern } from '../../core/render.js';
 import * as ds from './drumscore.js';
 
@@ -57,6 +58,7 @@ export class DrumPanel {
     this.tool = 'select';
     this.multi = false;
     this.showAll = false;
+    this.showPerc = false;        // Latin percussion rows in the grid
     this.job = null;
     this.key = `${this.song.id}:drums`;
     this._raf = 0;
@@ -85,6 +87,7 @@ export class DrumPanel {
       this.save();
     }
     this.layer.score = this.score;
+    if (this.score?.notes.some(n => INSTRUMENTS[n.s]?.perc)) loadPercussion();
     this.render();
   }
 
@@ -208,13 +211,14 @@ export class DrumPanel {
         </div>
         <div class="trow selall">
           <span>Select all</span>
-          <select id="dAllSound" aria-label="Sound to select">${this.usedSounds().map(k => `<option value="${k}">${INSTRUMENTS[k].name}</option>`).join('')}</select>
+          <select id="dAllSound" aria-label="Sound to select">${this.soundOptions()}</select>
           <select id="dAllWhere" aria-label="Where"><option value="song">in the whole song</option>${loop.b > loop.a ? '<option value="loop">in the loop</option>' : ''}<option value="page">in these bars</option></select>
           <button id="dAllGo">Select</button>
         </div>
         <div class="selbar" id="dSelBar"></div>
         <canvas id="dGrid" class="dgrid" aria-label="Drum grid: one row per sound, one column per step"></canvas>
-        <div class="trow"><label class="chk"><input type="checkbox" id="dShowAll" ${this.showAll ? 'checked' : ''}> Show every drum sound as a row</label></div>
+        <div class="trow"><label class="chk"><input type="checkbox" id="dShowAll" ${this.showAll ? 'checked' : ''}> Show every drum sound as a row</label>
+          <label class="chk"><input type="checkbox" id="dShowPerc" ${this.showPerc ? 'checked' : ''}> Show Latin percussion rows</label></div>
         <p class="hint">Tap a beat's number above the grid (16, 3, 6, 32) to change how that beat is divided: 16ths, triplets, 16th triplets or 32nds.</p>
       </div>
       <p class="hint credit">Transcribed with ADTOF (M. Zehren, M. Alunno, P. Bientinesi), PyTorch port by X. Riley. CC BY-NC-SA 4.0: free for personal, non-commercial use.</p>`;
@@ -253,10 +257,12 @@ export class DrumPanel {
     const used = new Set(this.score.notes.map(n => n.s));
     return ALL_SOUNDS.filter(k => used.has(k));
   }
+  soundOptions() { return this.usedSounds().map(k => `<option value="${k}">${INSTRUMENTS[k].name}</option>`).join(''); }
   rows() {
     const used = new Set(this.score.notes.map(n => n.s));
     const base = ['crash', 'ride', 'hihat', 'snare', 'tomHigh', 'tomMid', 'tomFloor', 'kick'];
-    return ALL_SOUNDS.filter(k => this.showAll || used.has(k) || base.includes(k));
+    return [...KIT_SOUNDS.filter(k => this.showAll || used.has(k) || base.includes(k)),
+      ...PERC_SOUNDS.filter(k => this.showPerc || used.has(k))];
   }
   barsShown() {
     const w = this.box.clientWidth || 600;
@@ -279,10 +285,17 @@ export class DrumPanel {
     this.box.querySelector('#dInfo').textContent =
       `${this.score.notes.length} notes · snapped to ${this.score.bpm} BPM` + (this.sel.size ? ` · ${this.sel.size} selected` : '');
     // Notation for these bars.
-    const { pattern, ids } = ds.notation(this.score, from, to);
+    // One staff for the kit, plus a second for Latin percussion if used.
+    // this.vf / vfIds / vfPat list the notes of all staves one after another.
     const box = this.box.querySelector('#dScore');
-    this.vf = renderPattern(box, pattern, this.score.meter, { repeat: false, firstBar: from + 1, perLine: n });
-    this.vfIds = ids;
+    box.innerHTML = ''; this.vf = []; this.vfPat = [];
+    const ids = this.vfIds = [];
+    for (const st of ds.staves(this.score, from, to)) {
+      if (st.title) box.insertAdjacentHTML('beforeend', `<p class="stafftitle"><b>${st.title}</b> ${esc(st.key)}</p>`);
+      const div = box.appendChild(document.createElement('div'));
+      this.vf.push(...renderPattern(div, st.pattern, this.score.meter, { repeat: false, firstBar: from + 1, perLine: n }));
+      this.vfPat.push(...st.pattern.notes); ids.push(...st.ids);
+    }
     this.vf.forEach((el, i) => {
       if (!el) return;
       const selected = ids[i].some(id => this.sel.has(id));
@@ -291,7 +304,12 @@ export class DrumPanel {
       el.onclick = this.editing ? () => this.pick(new Set(ids[i]), true) : null;
     });
     this.pageBeats = [from * this.bpb(), to * this.bpb()];
-    if (this.editing) { this.drawGrid(); this.selBar(); }
+    if (this.editing) {
+      this.drawGrid(); this.selBar();
+      // Keep the "Select all" list in step with the sounds now in use.
+      const all = this.box.querySelector('#dAllSound'), html = this.soundOptions();
+      if (all && all.dataset.html !== html) { const v = all.value; all.innerHTML = html; all.dataset.html = html; if (this.usedSounds().includes(v)) all.value = v; }
+    }
   }
 
   /* The grid: rows = sounds, columns = steps (each beat split by its feel). */
@@ -320,7 +338,7 @@ export class DrumPanel {
       const y = top + r * H;
       if (r % 2) { x.fillStyle = panel; x.fillRect(0, y, w, H); }
       x.fillStyle = ink; x.textAlign = 'left';
-      x.fillText(INSTRUMENTS[k].name, 6, y + H / 2, L - 10);
+      x.fillText(INSTRUMENTS[k].row || INSTRUMENTS[k].name, 6, y + H / 2, L - 10);
     });
     // Columns: steps, beats and bars; feel labels on top.
     const bpb = this.bpb();
@@ -396,6 +414,7 @@ export class DrumPanel {
     $('dUndo').onclick = () => this.step(this.undo, this.redo);
     $('dRedoE').onclick = () => this.step(this.redo, this.undo);
     $('dShowAll').onchange = e => { this.showAll = e.target.checked; this.draw(); };
+    $('dShowPerc').onchange = e => { this.showPerc = e.target.checked; if (this.showPerc) loadPercussion(); this.draw(); };
     $('dAllGo').onclick = () => {
       const s = $('dAllSound').value, where = $('dAllWhere').value;
       let from = -Infinity, to = Infinity;
@@ -499,7 +518,8 @@ export class DrumPanel {
         <b>${this.sel.size} selected</b>
         <label>Change to <select id="dTo">
           ${sounds.size > 1 ? '<option value="">(several sounds)</option>' : ''}
-          ${ALL_SOUNDS.map(k => `<option value="${k}" ${sounds.size === 1 && sounds.has(k) ? 'selected' : ''}>${INSTRUMENTS[k].name}</option>`).join('')}
+          ${[['Drum kit', KIT_SOUNDS], ['Latin percussion', PERC_SOUNDS]].map(([label, list]) => `<optgroup label="${label}">${list.map(k =>
+            `<option value="${k}" ${sounds.size === 1 && sounds.has(k) ? 'selected' : ''}>${INSTRUMENTS[k].name}</option>`).join('')}</optgroup>`).join('')}
         </select></label>
         <div class="seg" role="group" aria-label="Dynamics">
           <button data-d="">Normal</button><button data-d="accent">Accent</button><button data-d="ghost">Ghost</button>
@@ -551,7 +571,7 @@ export class DrumPanel {
         const cur = Math.floor((pb - b0) * 4) / 4;
         if (cur !== lastBeat) {
           lastBeat = cur;
-          const pat = ds.notation(this.score, this.page, this.page + this.barsShown()).pattern.notes;
+          const pat = this.vfPat;
           this.vf.forEach((el, i) => el?.classList.toggle('on', pat[i] && !pat[i].rest && pb - b0 >= pat[i].beat - 0.01 && pb - b0 < pat[i].beat + 0.2));
         }
         if (this.editing) this.drawGrid();
