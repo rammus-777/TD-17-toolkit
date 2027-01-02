@@ -42,8 +42,9 @@ export class Transport extends EventTarget {
   /** Current position in beats (0 when stopped). */
   get beat() { return this.running ? this.beatAt(audio.now) : 0; }
 
-  /** Press Play. `beat`: where to start counting (a count-in starts before 0). */
-  start(beat = 0) {
+  /** Press Play. `beat`: where to start counting (a count-in starts before 0).
+      `quiet`: play nothing yet, because the caller is about to align() the clock with a song. */
+  start(beat = 0, quiet = false) {
     if (this.running) return;
     const ctx = audio.ensure();
     ctx.resume();
@@ -52,7 +53,7 @@ export class Transport extends EventTarget {
     this.scheduledTo = beat;
     this.running = true;
     this.timer = setInterval(() => this.tick(), 25);
-    this.tick();
+    if (!quiet) this.tick();
     this._keepScreenOn(true);
     this.dispatchEvent(new Event('state'));
   }

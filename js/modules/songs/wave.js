@@ -99,14 +99,15 @@ export class Wave {
     }
     // Beat and bar lines.
     if (this.beat) {
-      const { bpm, beatsPerBar, grid } = this.beat, bs = 60 / bpm;
+      const { bpm, bars, grid } = this.beat, bs = 60 / bpm;
       if (span / bs < w / 4) {
         const last = grid.beatAt(b);
-        for (let k = Math.ceil(grid.beatAt(a)); k <= last; k++) {
-          const bar = ((k % beatsPerBar) + beatsPerBar) % beatsPerBar === 0;
-          if (!bar && span / bs > w / 10) continue;
-          g.fillStyle = bar ? 'rgba(128,128,128,.55)' : 'rgba(128,128,128,.22)';
-          g.fillRect(Math.round(X(grid.secAt(k))), top, 1, h - top);
+        for (let n = bars.barAt(grid.beatAt(a)); bars.start(n) <= last; n++) {
+          // Only bar lines when there are too many beats to tell apart.
+          for (const { k } of span / bs > w / 10 ? [{ k: bars.start(n) }] : bars.cells(n)) {
+            g.fillStyle = k === bars.start(n) ? 'rgba(128,128,128,.55)' : 'rgba(128,128,128,.22)';
+            g.fillRect(Math.round(X(grid.secAt(k))), top, 1, h - top);
+          }
         }
       }
     }

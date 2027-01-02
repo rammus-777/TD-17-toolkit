@@ -7,10 +7,14 @@
 
      score = {
        bpm, offset, meter    the song's beat grid when it was made
+       meters                where the meter changes, if it does (see
+                             core/meters.js); otherwise absent
        map                   when each beat happens, if the band's tempo
                              drifts (see core/tempomap.js); otherwise absent
        feel: { 12: 3, … }    per beat: how it's divided (see FEELS);
-                             a beat not listed is in 16ths (4)
+                             a beat not listed is in 16ths (4). "Beat" means
+                             a cell of core/meters.js: after an odd bar
+                             they start on halves, such as 45.5
        notes: [{
          id      a unique number
          s       the sound: a key of INSTRUMENTS (kick, snare, tomHigh …)
@@ -57,6 +61,7 @@
 
 import { INSTRUMENTS, ALL_SOUNDS } from '../../core/kit.js';
 import { Grid } from '../../core/tempomap.js';
+import { barsOf, sameMeters } from '../../core/meters.js';
 
 /* How a beat can be divided. `cost` is a small penalty that keeps the
    snapping on simpler divisions unless the hits really need a finer one. */
@@ -73,7 +78,11 @@ export const FEEL_ORDER = [4, 3, 6, 8];
 
 const r6 = x => Math.round(x * 1e6) / 1e6;
 
-export const beatsPerBar = meter => meter[0] * 4 / meter[1];
+/* Can a cell this long be divided that way? A whole quarter note can be divided in any way.
+   The half one that ends a 7/8 bar holds two 16ths, four 32nds or three 16th triplets,
+   but not one and a half triplets. */
+export const fits = (f, len) => f * len > 0.999 && Math.abs(f * len - Math.round(f * len)) < 1e-6;
+export const feelsFor = len => FEEL_ORDER.filter(f => fits(f, len));
 export const feelOf = (score, k) => score.feel[k] || 4;
 // Seconds ↔ beats. The Grid is kept beside the score, not in it, so it isn't saved.
 const grids = new WeakMap();
@@ -94,8 +103,9 @@ export const secOfBeat = (score, b) => gridOf(score).secAt(b);
  * Each hit: { t: seconds, s: sound, vel: how hard (the model's guess, 0–1),
  * loud: how loud the recording is at that moment }.
  */
-export function fromHits(hits, { bpm, offset, meter, map }) {
-  const score = { v: 1, bpm, offset, meter: meter || [4, 4], feel: {}, notes: [], made: Date.now() };
+export function fromHits(hits, { bpm, offset, meter, meters, map }) {
+  const score = { v: 2, bpm, offset, meter: meter || [4, 4], feel: {}, notes: [], made: Date.now() };
+  if (meters) score.meters = meters;
   if (map) score.map = map;
   /* Accents and ghost notes are relative: a ghost note is quiet compared
      with THIS song's usual snare hit, not with some fixed level. So find
@@ -137,37 +147,38 @@ const CAN_GHOST = new Set(['snare', 'congaHigh', 'congaLow', 'bongoHigh', 'bongo
    SNAPPING
    ===================================================================== */
 
-// Which beat a raw position belongs to (a hit a hair early counts for the next beat).
-const beatIndex = p => Math.floor(p + 1 / 16);
+// Which beat (cell) a raw position belongs to. A hit a hair early counts for the next beat.
+const cellOf = (score, p) => barsOf(score).cellAt(p + 1 / 16);
 
 /** Choose each beat's feel from its hits and snap every note. */
 export function snapAll(score) {
   const strict = strictness(score.bpm), lag = lean(score, strict);
-  for (const n of [...score.notes, ...(score.spare || [])]) n.p = r6(n.p - (lag.get(beatIndex(n.p)) || 0));
+  for (const n of [...score.notes, ...(score.spare || [])]) n.p = r6(n.p - (lag.get(cellOf(score, n.p).k) || 0));
   score.feel = {};
-  for (const [k, ns] of perBeat(score.notes)) {
-    const f = bestFeel(ns.map(n => n.p - k), strict).f;
+  for (const { k, len, notes: ns } of perBeat(score)) {
+    const f = bestFeel(ns.map(n => n.p - k), strict, len).f;
     if (f !== 4) score.feel[k] = f;
     for (const n of ns) n.b = snap(n.p, k, f);
   }
   dedupe(score);
 }
 
-// The notes of each beat: beat number → notes.
-function perBeat(notes) {
+// The beats that have notes: [{ k: where it starts, len, notes }]
+function perBeat(score, notes = score.notes) {
   const out = new Map();
-  for (const n of notes) { const k = beatIndex(n.p); if (!out.has(k)) out.set(k, []); out.get(k).push(n); }
-  return out;
+  for (const n of notes) { const c = cellOf(score, n.p); if (!out.has(c.k)) out.set(c.k, { ...c, notes: [] }); out.get(c.k).notes.push(n); }
+  return [...out.values()];
 }
 
 /** Snap the notes in some beats again with a chosen feel (from where they were heard). */
 export function resnapBeats(score, beats, feel) {
+  beats = beats.filter(k => fits(feel, barsOf(score).cellAt(k).len));
   for (const k of beats) {
     if (feel === 4) delete score.feel[k]; else score.feel[k] = feel;
   }
   const set = new Set(beats);
   for (const n of score.notes) {
-    const k = beatIndex(n.p);
+    const { k } = cellOf(score, n.p);
     if (set.has(k)) { n.b = snap(n.p, k, feel); n.t = secOfBeat(score, n.b); }
   }
   dedupe(score);
@@ -184,9 +195,9 @@ const strictness = bpm => Math.max(1, bpm / 120) ** 2;
 const LUCK = 0.0006;
 
 /** The division that fits these hits best (positions within their beat), and how badly it still fits. */
-function bestFeel(rel, strict) {
+function bestFeel(rel, strict, len = 1) {
   let best = { f: 4, cost: Infinity };
-  for (const f of FEEL_ORDER) {
+  for (const f of feelsFor(len)) {
     let cost = FEELS[f].cost * strict + (f > 4 ? LUCK * strict * rel.length * Math.log(f / 4) : 0);
     for (const r of rel) { const e = r - Math.round(r * f) / f; cost += e * e; }
     if (cost < best.cost - 1e-9) best = { f, cost };
@@ -204,18 +215,21 @@ function bestFeel(rel, strict) {
 function lean(score, strict) {
   const AROUND = 4, STEPS = 8, KEEP = 4;               // KEEP: how much no lean at all is preferred
   const most = Math.min(0.1, 0.03 * score.bpm / 60);   // (0.1 beat at the most: a 32nd is 0.125)
-  const beats = [...perBeat(score.notes)].map(([k, ns]) => ({ k, rel: ns.map(n => n.p - k) }));
-  const cost = new Map(beats.map(({ k, rel }) => [k, Array.from({ length: 2 * STEPS + 1 }, (_, i) => {
+  const beats = perBeat(score).sort((a, b) => a.k - b.k).map(({ k, len, notes }) => ({ k, len, rel: notes.map(n => n.p - k) }));
+  const cost = beats.map(({ len, rel }) => Array.from({ length: 2 * STEPS + 1 }, (_, i) => {
     const d = most * (i / STEPS - 1);
-    return bestFeel(rel.map(r => r - d), strict).cost;
-  })]));
+    return bestFeel(rel.map(r => r - d), strict, len).cost;
+  }));
   const out = new Map();
+  let lo = 0, hi = 0;                                  // beats[lo … hi-1] are the ones around this one
   for (const { k } of beats) {
+    while (beats[lo].k < k - AROUND) lo++;
+    while (hi < beats.length && beats[hi].k <= k + AROUND) hi++;
     let best = Infinity;
     for (let i = 0; i <= 2 * STEPS; i++) {
       const d = most * (i / STEPS - 1);
       let c = KEEP * d * d;
-      for (let j = k - AROUND; j <= k + AROUND; j++) c += cost.get(j)?.[i] || 0;
+      for (let j = lo; j < hi; j++) c += cost[j][i];
       if (c < best) { best = c; out.set(k, d); }
     }
   }
@@ -236,12 +250,46 @@ function dedupe(score) {
 }
 
 /** The song's tempo or first beat changed: put every note back where it was heard, on the new grid. */
-export function regrid(score, { bpm, offset, meter, map }) {
-  Object.assign(score, { bpm, offset, meter: meter || score.meter });
+export function regrid(score, { bpm, offset, meter, meters, map }) {
+  Object.assign(score, { v: 2, bpm, offset, meter: meter || score.meter });
+  if (meters) score.meters = meters; else delete score.meters;
   if (map) score.map = map; else delete score.map;
   for (const n of [...score.notes, ...(score.spare || [])]) n.p = r6(beatOfSec(score, n.t));
   snapAll(score);
 }
+
+/**
+ * The meter changed somewhere: the bar lines move, the notes don't.
+ * Beats that still start and end in the same place are left exactly as they are, edits
+ * included. After an odd bar the beats fall differently (half a beat to the side), so those
+ * are divided afresh: the way that puts every note exactly on a step if there is one, and
+ * otherwise the best fit for where the notes were heard.
+ */
+export function setMeters(score, { meter, meters }) {
+  const old = barsOf(score), feel = score.feel, v1 = !(score.v >= 2);
+  // Before version 2, beats were always counted in whole quarter notes, even in 7/8.
+  const was = b => v1 ? { k: Math.floor(b + 1e-6), len: 1 } : old.cellAt(b);
+  score.v = 2; score.meter = meter; if (meters) score.meters = meters; else delete score.meters;
+  const now = barsOf(score), same = b => { const a = was(b), c = now.cellAt(b); return a.k === c.k && a.len === c.len; };
+  score.feel = {};
+  for (const k in feel) if (same(+k)) score.feel[k] = feel[k];
+  const strict = strictness(score.bpm), moved = score.notes.filter(n => !same(n.p + 1 / 16));
+  for (const { k, len, notes } of perBeat(score, moved)) {
+    const on = f => fits(f, len) && notes.every(n => Math.abs((n.p - k) * f - Math.round((n.p - k) * f)) < 1e-5);
+    const f = [4, 3, 6, 8, 5, 7].find(on) || bestFeel(notes.map(n => n.p - k), strict, len).f;
+    if (f !== 4) score.feel[k] = f;
+    for (const n of notes) n.b = snap(n.p, k, f);
+  }
+  dedupe(score);
+}
+/** A saved score from before meter changes existed, in a meter whose beats used to be cut wrongly (7/8 …)? Put it right. */
+export function upgrade(score) {
+  if (score.v >= 2) return false;
+  const odd = barsOf(score).len(0) % 1 !== 0;
+  if (odd) setMeters(score, score); else score.v = 2;
+  return odd;
+}
+export { sameMeters };
 
 /* =====================================================================
    EDITING (each returns nothing; the editor keeps undo snapshots)
@@ -273,10 +321,10 @@ export function retempo(score, bpm) {
 /** Move notes by whole steps of their beat's feel (−1 = one step earlier). */
 export function move(score, ids, steps) {
   for (const n of score.notes) if (ids.has(n.id)) {
-    const k = Math.floor(n.b + 1e-6), f = feelOf(score, k);
+    const bars = barsOf(score), { k } = bars.cellAt(n.b), f = feelOf(score, k);
     let b = r6(n.b + steps / f);
     // Landed in another beat: snap to that beat's feel.
-    const k2 = Math.floor(b + 1e-6);
+    const k2 = bars.cellAt(b).k;
     if (k2 !== k) b = snap(b, k2, feelOf(score, k2));
     n.b = b; n.p = b; n.t = secOfBeat(score, b);
   }
@@ -294,7 +342,7 @@ export function add(score, s, b) {
 
 /** Switch the filled-in ghost notes (see ghosts.js) off or back on. */
 export function setPooled(score, on) {
-  if (on) { for (const n of score.spare || []) n.b = snap(n.p, beatIndex(n.p), feelOf(score, beatIndex(n.p))); score.notes.push(...(score.spare || [])); delete score.spare; }
+  if (on) { for (const n of score.spare || []) { const { k } = cellOf(score, n.p); n.b = snap(n.p, k, feelOf(score, k)); } score.notes.push(...(score.spare || [])); delete score.spare; }
   else { score.spare = score.notes.filter(n => n.pooled); score.notes = score.notes.filter(n => !n.pooled); }
   dedupe(score);
 }
@@ -311,16 +359,18 @@ export function idsOfSound(score, s, from = -Infinity, to = Infinity) {
 // How high a sound sits on the staff, from its key ("g/5/x2" → octave 5, note g).
 const height = n => { const [k, o] = (INSTRUMENTS[n.s]?.key || 'c/5').split('/'); return +o * 7 + 'cdefgab'.indexOf(k[0]); };
 
+// A length in 16ths → how it's written: [note value, dotted?]
 const CODE = { 1: ['16', false], 2: ['8', false], 3: ['8', true], 4: ['4', false] };
 
 /**
- * Bars [fromBar, toBar) → { pattern: { notes, length }, ids: [[noteIds] per pattern note] }
- * Bar 0 starts at beat 0 (the song's first downbeat).
+ * Bars [fromBar, toBar) → { pattern: { notes, length, bars }, ids: [[noteIds] per pattern note] }
+ * Bar 0 starts at beat 0 (the song's first downbeat). pattern.bars lists each bar's start, length
+ * and meter, since they can differ.
  * `want` picks which notes to include (default: all of them).
  */
 export function notation(score, fromBar, toBar, want = () => true) {
-  const bpb = beatsPerBar(score.meter);
-  const b0 = fromBar * bpb, b1 = toBar * bpb;
+  const all = barsOf(score), b0 = all.start(fromBar), b1 = all.start(toBar), bars = [], cells = [];
+  for (let b = fromBar; b < toBar; b++) { bars.push({ start: r6(all.start(b) - b0), len: all.len(b), meter: all.meterOf(b) }); cells.push(...all.cells(b)); }
   const inRange = score.notes.filter(n => n.b >= b0 - 1e-6 && n.b < b1 - 1e-6 && want(n));
   const notes = [], ids = [];
   const push = (beat, code, dotted, tuplet, chord) => {
@@ -343,30 +393,30 @@ export function notation(score, fromBar, toBar, want = () => true) {
     });
     ids.push(chord.map(n => n.id));
   };
-  for (let k = Math.floor(b0); k < b1; k++) {
-    const f = feelOf(score, k);
-    const slots = Array.from({ length: f }, () => []);
+  for (const { k, len } of cells) {
+    const f = fits(feelOf(score, k), len) ? feelOf(score, k) : 4, size = Math.round(f * len);     // size: steps in this cell
+    const slots = Array.from({ length: size }, () => []);
     for (const n of inRange) {
       const rel = n.b - k;
-      if (rel >= -1e-6 && rel < 1 - 1e-6) slots[Math.min(f - 1, Math.round(rel * f))].push(n);
+      if (rel >= -1e-6 && rel < len - 1e-6) slots[Math.min(size - 1, Math.round(rel * f))].push(n);
     }
     const onsets = slots.map((s, i) => s.length ? i : -1).filter(i => i >= 0);
-    if (!onsets.length) { push(k, '4', false, 0, []); continue; }
+    // Nothing here: one rest as long as the cell (a quarter rest, or an 8th at the end of a 7/8 bar).
+    if (!onsets.length) { const [c, dot] = CODE[Math.round(4 * len)]; push(k, c, dot, 0, []); continue; }
     if (f === 4) {
       // Straight 16ths: each note lasts until the next one (rests where nothing starts the beat).
       if (onsets[0] > 0) { const [c, dot] = CODE[onsets[0]]; push(k, c, dot, 0, []); }
       onsets.forEach((o, j) => {
-        const len = (onsets[j + 1] ?? 4) - o;
-        const [c, dot] = CODE[len];
+        const [c, dot] = CODE[(onsets[j + 1] ?? size) - o];
         push(k + o / 4, c, dot, 0, slots[o]);
       });
     } else {
       // Triplets, 16th triplets and 32nds: one symbol per step.
       const code = f === 3 ? '8' : f === 8 ? '32' : '16';
-      for (let i = 0; i < f; i++) push(k + i / f, code, false, f === 3 || f === 6 ? 3 : f === 8 ? 0 : f, slots[i]);
+      for (let i = 0; i < size; i++) push(k + i / f, code, false, f === 3 || f === 6 ? 3 : f === 8 ? 0 : f, slots[i]);
     }
   }
-  return { pattern: { notes, length: b1 - b0 }, ids };
+  return { pattern: { notes, length: b1 - b0, bars }, ids };
 }
 
 /**
@@ -392,7 +442,7 @@ export function staves(score, fromBar, toBar) {
 
 /**
  * The score as a Standard MIDI File (type 0, drums on channel 10), with
- * the song's tempo and time signature. Time 0 is the start of the
+ * the song's tempo and time signatures. Time 0 is the start of the
  * recording, so it lines up with the audio when both start at bar 1.
  */
 export function toMidi(score, name = 'Drums') {
@@ -420,15 +470,19 @@ export function toMidi(score, name = 'Drums') {
     const end = score.notes.length ? score.notes[score.notes.length - 1].b + 1 : 0;
     for (let k = Math.ceil(-lead); k <= end; k++) ev.push([Math.max(0, Math.round((k + lead) * PPQ)), 0x51, tempoBytes(grid.secAt(k + 1) - grid.secAt(k))]);
   }
-  const [num, den] = score.meter;
-  meta(0x58, [num, Math.round(Math.log2(den)), 24, 8]);
-  // In time order; at the same moment tempo changes first, then note-offs, then note-ons.
-  const order = { 0x51: 0, 0x89: 1, 0x99: 2 };
+  const signature = ([num, den]) => [num, Math.round(Math.log2(den)), 24, 8];
+  meta(0x58, signature(score.meter));
+  // Meter changes. The file starts where the recording starts, which is rarely on a bar line, so the
+  // first meter is given again at bar 1: that's where the other program should start counting bars.
+  const bars = barsOf(score);
+  if (bars.varied) for (const p of bars.parts) { const at = Math.round((p.beat + lead) * PPQ); if (at > 0) ev.push([at, 0x58, signature(p.meter)]); }
+  // In time order; at the same moment tempo and meter changes first, then note-offs, then note-ons.
+  const order = { 0x51: 0, 0x58: 0, 0x89: 1, 0x99: 2 };
   ev.sort((a, b) => a[0] - b[0] || order[a[1]] - order[b[1]]);
   let last = 0;
   for (const [tick, status, note, vel] of ev) {
     vlq(tick - last); last = tick;
-    if (status === 0x51) bytes.push(0xff, 0x51, 3, ...note); else bytes.push(status, note, vel);
+    if (status < 0x80) bytes.push(0xff, status, note.length, ...note); else bytes.push(status, note, vel);
   }
   vlq(0); bytes.push(0xff, 0x2f, 0x00);
   const head = [0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 0, 0, 1, (PPQ >> 8) & 255, PPQ & 255];

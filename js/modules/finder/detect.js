@@ -36,7 +36,8 @@
    makes it easy to test.
    ===================================================================== */
 
-import { beatsPerBar, gridOf } from '../songs/drumscore.js';
+import { gridOf } from '../songs/drumscore.js';
+import { barsOf } from '../../core/meters.js';
 
 export const VERSION = 2;          // raise when the rules change, so saved results are worked out again
 
@@ -98,7 +99,7 @@ function prepare(score, { tempo = 0 } = {}) {
   const notes = score.notes.map(n => ({ ...n, t: scan ? n.b * secs : n.t })).sort((a, b) => a.t - b.t);
   const pick = set => dedupe(notes.filter(n => set.has(n.s)));
   return {
-    score, notes, scan, known, bpb: beatsPerBar(score.meter),
+    score, notes, scan, known,
     kick: pick(KICK), snare: pick(SNARE), tom: pick(TOM), cym: pick(CYMBAL),
     // What the hands play on the drums, stroke by stroke: a note written as a roll is several strokes.
     hands: dedupe(notes.filter(n => SNARE.has(n.s) || TOM.has(n.s) || n.s === 'sideStick')).flatMap(n => {
@@ -515,6 +516,7 @@ function grooves(ctx, list) {
    ===================================================================== */
 
 function polys(ctx, list) {
+  const bars = barsOf(ctx.score);                       // (after an odd bar, beats fall on halves)
   const out = [], layers = { kick: ctx.kick, snare: ctx.snare, toms: ctx.tom, cymbal: ctx.cym };
   const NAMES = { kick: 'the kick', snare: 'the snare', toms: 'the toms', cymbal: 'the cymbals' };
   for (const { a, b, key } of list) {
@@ -523,9 +525,9 @@ function polys(ctx, list) {
       let j = i; const B = h => h.p ?? h.b;                 // where it was really played, not where it was snapped to
       while (j + 1 < hits.length && Math.abs(B(hits[j + 1]) - B(hits[i]) - (j + 1 - i) * step) < 0.09 && Math.abs(hits[j + 1].b - hits[j].b - step) < 0.13) j++;
       const n = j - i + 1, cycles = (n - 1) / a;
-      if (cycles >= 2 && n >= 6 && Math.abs(hits[i].b - Math.round(hits[i].b)) < 0.05) {
+      if (cycles >= 2 && n >= 6 && Math.abs(hits[i].b - bars.nearest(hits[i].b)) < 0.05) {
         const beats = Math.floor(hits[j].b - hits[i].b + 1e-6) + 1;
-        const other = Object.entries(layers).filter(([o]) => o !== name).map(([o, l]) => [o, Array.from({ length: beats }, (_, k) => l.some(x => Math.abs(x.b - Math.round(hits[i].b) - k) < 0.05)).filter(Boolean).length / beats]).sort((x, y) => y[1] - x[1])[0];
+        const other = Object.entries(layers).filter(([o]) => o !== name).map(([o, l]) => [o, Array.from({ length: beats }, (_, k) => l.some(x => Math.abs(x.b - bars.nearest(hits[i].b) - k) < 0.05)).filter(Boolean).length / beats]).sort((x, y) => y[1] - x[1])[0];
         if (other[1] >= 0.8) {
           out.push({ kind: 'poly:' + key, name: `${a} against ${b}`, sure: 'clear', ...span(hits[i], hits[j]), n, ladder: 60 * (hits[j].b - hits[i].b) / (hits[j].t - hits[i].t), keys: [key], why: `${NAMES[name][0].toUpperCase()}${NAMES[name].slice(1)} ${name === 'toms' || name === 'cymbal' ? 'play' : 'plays'} ${a} even notes in every ${b} beats, while ${NAMES[other[0]]} ${other[0] === 'toms' || other[0] === 'cymbal' ? 'mark' : 'marks'} the beat.` });
           i = j; continue;

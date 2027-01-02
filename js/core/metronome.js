@@ -11,9 +11,16 @@
    Compound /8 meters (6/8, 9/8, 12/8): the dotted quarter, which is how
      drummers count them ("1 2" in 6/8, with three eighths per beat).
    Other /8 meters (3/8, 5/8, 7/8): the eighth note.
+   /16 meters: see pulseOf() in meters.js.
    The tempo shown in the bar uses that same beat, so 6/8 at "♩. = 60"
    is what you'd read in a book. Internally the transport always runs in
    quarter notes; toDisplay()/fromDisplay() convert.
+
+   SONGS THAT CHANGE METER
+   While such a song plays, the song player hands over its list of bars
+   (`bars`, see meters.js), and the click asks that where beat 1 is. The
+   tempo keeps being shown in the note the song starts with, so the number
+   doesn't jump back and forth between ♩ = 200 and ♪ = 400.
 
    THE BAR (UI)
    Fixed at the bottom of every screen: play/stop, tempo −/+, tap tempo,
@@ -24,9 +31,9 @@ import { setKit } from './kit.js';
 import { kitOptions } from './kits.js';
 import { audio, voices, CLICKS } from './audio.js';
 import { store } from './storage.js';
+import { barsOf, barLength, pulseOf, nameOfMeter } from './meters.js';
 
 const EPS = 1e-6;
-const near = (a, b) => Math.abs(a - b) < 1e-4;
 
 export class ClickLayer {
   constructor() {
@@ -35,37 +42,54 @@ export class ClickLayer {
     this.accent = true;
     this.enabled = true;   // false = silent (e.g. "Click" off while a rudiment plays)
     this.forceUntil = 0;   // clicks always sound before this beat (count-ins)
+    this.countIn = null;   // { start, meter }: the bar being counted in to, if the song changes meter
+  }
+  get meter() { return this._meter; }
+  // Whoever sets a plain meter (a rudiment, the Meter menu) wants just that one: forget any song's bars.
+  set meter(m) { this._meter = m; this.bars = null; this.countIn = null; }
+  /** Follow a song: `beat` from beatInfo() in meters.js. `from`: the beat it starts on, for the count-in. */
+  follow(beat, from = null) {
+    this.meter = beat.meter;
+    if (!beat.bars.varied) return;
+    this.bars = beat.bars;
+    // A count-in comes BEFORE the spot where the song starts, where the meter may be another one.
+    // Count what's coming, not what came before: into a 7/8 bar you want seven.
+    if (from != null) { const b = this.bars.barAt(from); this.countIn = { start: this.bars.start(b), meter: this.bars.meterOf(b) }; }
   }
   /** Length of one beat, in quarter notes. */
-  get pulse() {
-    const [n, d] = this.meter;
-    if (d === 8) return (n % 3 === 0 && n > 3) ? 1.5 : 0.5;
-    return 4 / d;
-  }
+  get pulse() { return pulseOf(this.meter); }
   /** Length of one bar, in quarter notes. */
-  get bar() { return this.meter[0] * 4 / this.meter[1]; }
-  get beatsPerBar() { return Math.round(this.bar / this.pulse); }
+  get bar() { return barLength(this.meter); }
+  /** Where are we? { bar: its number, start, meter, beat: which click of it (0 = the first), beats: how many it has } */
+  whereIs(b) {
+    const c = this.countIn && b < this.forceUntil - EPS ? this.countIn : null, off = c ? c.start : 0;
+    const bars = c ? barsOf(c) : this.bars || barsOf(this);
+    const bar = bars.barAt(b - off), start = bars.start(bar) + off, meter = bars.meterOf(bar), pulse = pulseOf(meter);
+    return { bar, start, end: start + bars.len(bar), meter, pulse, beat: Math.floor((b - start) / pulse + EPS), beats: Math.ceil(barLength(meter) / pulse - EPS) };
+  }
 
   schedule(from, to, tr) {
-    const step = this.pulse / this.perBeat;
-    for (let k = Math.ceil(from / step - EPS); k * step < to - EPS; k++) {
-      const b = k * step;
-      if (b < from - EPS) continue;
-      if (!this.enabled && b >= this.forceUntil - EPS) continue;
-      const inBar = ((b % this.bar) + this.bar) % this.bar;
-      let level = near(inBar, 0) || near(inBar, this.bar) ? 'bar' : near(inBar % this.pulse, 0) || near(inBar % this.pulse, this.pulse) ? 'beat' : 'sub';
-      if (level === 'bar' && !this.accent) level = 'beat';
-      voices.click(tr.timeAt(b), level);
+    // Bar by bar: in each one, count clicks from its own beat 1.
+    for (let b = from; b < to - EPS;) {
+      const w = this.whereIs(b), step = w.pulse / this.perBeat;
+      // (The count-in ends where the song starts, which can be in the middle of a bar.)
+      const counting = this.countIn && b < this.forceUntil - EPS;
+      const end = Math.min(to, w.end, counting ? this.forceUntil : Infinity);
+      for (let k = Math.max(0, Math.ceil((b - w.start) / step - EPS)); w.start + k * step < end - EPS; k++) {
+        const at = w.start + k * step;
+        if (!this.enabled && at >= this.forceUntil - EPS) continue;
+        voices.click(tr.timeAt(at), k === 0 ? (this.accent ? 'bar' : 'beat') : k % this.perBeat === 0 ? 'beat' : 'sub');
+      }
+      b = end;
     }
   }
 }
 
 /* Tempo unit helpers: transport bpm (quarters) <-> what the bar shows. */
 export function unitFor(meter) {
-  const [n, d] = meter;
-  if (d === 8) return (n % 3 === 0 && n > 3) ? { sym: '♩.', factor: 1.5, name: 'dotted quarter' } : { sym: '♪', factor: 0.5, name: 'eighth' };
-  if (d === 2) return { sym: '𝅗𝅥', factor: 2, name: 'half' };
-  return { sym: '♩', factor: 1, name: 'quarter' };
+  const factor = pulseOf(meter);
+  return { 2: { sym: '𝅗𝅥', factor, name: 'half' }, 1.5: { sym: '♩.', factor, name: 'dotted quarter' }, 1: { sym: '♩', factor, name: 'quarter' },
+    0.75: { sym: '♪.', factor, name: 'dotted eighth' }, 0.5: { sym: '♪', factor, name: 'eighth' } }[factor];
 }
 export const toDisplay = (bpm, meter) => Math.round(bpm / unitFor(meter).factor);
 export const fromDisplay = (v, meter) => v * unitFor(meter).factor;
@@ -96,6 +120,7 @@ export function mountBar(el, app) {
         <button id="mUp" aria-label="Faster">+</button>
       </div>
       <button id="mTap" class="tap">Tap</button>
+      <b class="nowmeter" id="mNow" aria-hidden="true" hidden></b>
       <div class="lights" id="mLights" aria-hidden="true"></div>
       <button id="mMoreBtn" class="morebtn" aria-expanded="false" aria-controls="mMore">Sound settings</button>
     </div>`;
@@ -114,7 +139,10 @@ export function mountBar(el, app) {
     $('mBpm').value = toDisplay(transport.bpm, click.meter);
     $('mRange').value = toDisplay(transport.bpm, click.meter);
     $('mRangeVal').textContent = toDisplay(transport.bpm, click.meter);
-    $('mMeter').value = click.meter.join('/');
+    // A song can have a meter that isn't in the menu, such as 11/8: add it.
+    const name = nameOfMeter(click.meter), menu = $('mMeter');
+    if (![...menu.options].some(o => o.value === name)) menu.add(new Option(name, name));
+    menu.value = name;
     $('mSub').value = click.perBeat;
     $('mAccent').checked = click.accent;
     $('mSound').value = audio.clickSound;
@@ -124,7 +152,7 @@ export function mountBar(el, app) {
     $('mPlay').textContent = transport.running ? '■' : '▶';
     $('mPlay').setAttribute('aria-label', transport.running ? 'Stop' : 'Start metronome');
     $('mPlay').classList.toggle('on', transport.running);
-    $('mLights').innerHTML = Array.from({ length: click.beatsPerBar }, () => '<i></i>').join('');
+    light();
   }
   app.refreshBar = refresh;
   window.addEventListener('kitchange', e => { store.set('kit', e.detail); $('mKit').value = e.detail; });
@@ -184,13 +212,16 @@ export function mountBar(el, app) {
     $('mRangeVal').textContent = toDisplay(transport.bpm, click.meter);
   });
 
-  // Beat lights: light the current beat of the bar while running.
-  (function animate() {
-    const lights = $('mLights').children;
-    const on = transport.running ? Math.floor((((transport.beat % click.bar) + click.bar) % click.bar) / click.pulse + 1e-6) : -1;
+  // Beat lights: one per beat of the current bar, lit while running.
+  // In a song that changes meter, their number changes with it, and the meter is shown beside them.
+  function light() {
+    const box = $('mLights'), lights = box.children, w = click.whereIs(transport.beat), on = transport.running ? w.beat : -1;
+    if (lights.length !== w.beats) box.innerHTML = '<i></i>'.repeat(w.beats);
     for (let i = 0; i < lights.length; i++) lights[i].className = i === on ? (i === 0 ? 'on one' : 'on') : '';
-    requestAnimationFrame(animate);
-  })();
+    const now = $('mNow'), text = click.bars ? nameOfMeter(w.meter) : '';
+    if (now.textContent !== text) { now.textContent = text; now.hidden = !text; }
+  }
+  (function animate() { light(); requestAnimationFrame(animate); })();
 
   refresh();
 }

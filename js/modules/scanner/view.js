@@ -25,7 +25,7 @@ import { KIT_SOUNDS, PERC_SOUNDS, INSTRUMENTS } from '../../core/kit.js';
 import { Grid } from '../../core/tempomap.js';
 import { DrumPanel } from '../songs/drumedit.js';
 import { FinderPanel } from '../finder/panel.js';
-import { beatsPerBar } from '../songs/drumscore.js';
+import { barsOf, shiftMeters } from '../../core/meters.js';
 import { ChartPlayer } from './chartplayer.js';
 import * as chart from './chart.js';
 import { isPdf, pdfPages } from './pdf.js';
@@ -214,11 +214,10 @@ async function showChart(s, pages, score) {
   bars = chart.listBars(pages.map(p => p.map(l => l.bars)));
   lines = await Promise.all(pages.map(p => Promise.all(p.map(async l => ({ ...l, img: await createImageBitmap(l.png) })))));
   if (my !== visit) return;
-  const per = beatsPerBar(score.meter);
   player = new ChartPlayer(app, score);
   app.onSpace = () => { panel?.togglePlay(); return true; };
   q('#scDrums').hidden = q('#scAfter').hidden = false;
-  drawChecks(s, per);
+  drawChecks(s);
   const finder = new FinderPanel(q('#scFinder'), { song: s, scan: true, go: (a, b) => {
     const t = x => player.beat.grid.secAt(x);
     player.setLoop(true, t(Math.max(0, a)), t(Math.min(b, player.end))); player.seek(t(Math.max(0, a)));
@@ -230,18 +229,18 @@ async function showChart(s, pages, score) {
 }
 
 /** The bars worth checking, as buttons that jump there. Red: it doesn't add up. */
-function drawChecks(s, per) {
+function drawChecks(s) {
   const list = bars.map((b, i) => b.unsure || b.check ? i : -1).filter(i => i >= 0), done = new Set(s.checked || []);
   const repeats = bars.some(b => b.repeat && /repeat/.test(b.repeat));
   q('#scResult').innerHTML = `${s.tabs ? '<p class="warn">There\'s guitar tablature on these pages, so this is probably a guitar part. Tablature is skipped, and the notes above it are read as if they were drums. Use the drum part of the same music if you have it.</p>' : ''}<p>Read <b>${bars.length} bars</b>. ${list.length ? `${list.length === 1 ? 'This one was' : `These ${list.length} were`} harder to read, so check ${list.length === 1 ? 'it' : 'them'} against the photo.${bars.some(b => b.unsure) ? ' Red ones don\'t add up to a full bar, so something is certainly wrong there.' : ''}` : 'It was sure of every bar. A quick look against the photo is still wise.'}</p>
     ${list.length ? `<div class="trow checks">${list.map(i => `<button data-bar="${i}" class="${bars[i].unsure ? 'bad' : ''} ${done.has(i) ? 'done' : ''}">${i + (s.first ?? 1)}</button>`).join('')}</div>` : ''}
     <p><label>The first bar is number <input type="number" id="scFirst" value="${s.first ?? 1}" min="-9" max="999"></label> <span class="hint">to match the numbers in your book</span></p>
     ${repeats ? '<p class="hint">This chart has repeat signs. They aren\'t followed yet: each bar plays once, in the order printed.</p>' : ''}`;
-  q('#scFirst').onchange = e => { s.first = parseInt(e.target.value) || 0; save(); drawChecks(s, per); panel.draw(); q('#scBar') && (q('#scBar').value = s.first); };
+  q('#scFirst').onchange = e => { s.first = parseInt(e.target.value) || 0; save(); drawChecks(s); panel.render(); q('#scBar') && (q('#scBar').value = s.first); };
   for (const b of el.querySelectorAll('[data-bar]')) b.onclick = () => {
     const i = +b.dataset.bar; b.classList.add('done'); s.checked = [...new Set([...(s.checked || []), i])]; save();
     if (player.playing) player.pause();
-    player.pausedAt = player.beat.grid.secAt(i * per); panel.follow = false; panel.page = i; panel.render();
+    player.pausedAt = player.beat.grid.secAt(barsOf(panel.score).start(i)); panel.follow = false; panel.page = i; panel.render();
     q('#scDrums').scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 }
@@ -299,14 +298,16 @@ function drawAfter(s, score) {
   use.onclick = async () => {
     const song = songs.find(x => x.id === q('#scSong').value), msg = q('#scUseMsg');
     if (!song.bpm) { msg.textContent = `"${song.title}" has no tempo yet. Open it and detect or type its BPM first, so the bars know where to go.`; return; }
-    if (song.drums && !use.dataset.armed) { use.dataset.armed = '1'; use.textContent = 'Tap again: replaces that song\'s drum part'; return; }
-    const src = panel.score, grid = new Grid({ bpm: song.bpm, offset: song.offset || 0, map: song.tempoMap }), shift = ((parseInt(q('#scBar').value) || 1) - 1) * beatsPerBar(src.meter);
-    const copy = { ...JSON.parse(JSON.stringify(src)), bpm: song.bpm, offset: song.offset || 0, source: 'scanned chart', feel: {} };
+    if (song.drums && !use.dataset.armed) { use.dataset.armed = '1'; use.textContent = `Tap again: replaces that song's drum part${song.meters ? ' and its meter changes' : ''}`; return; }
+    const src = panel.score, grid = new Grid({ bpm: song.bpm, offset: song.offset || 0, map: song.tempoMap }), { meter, meters, beats: shift } = shiftMeters(src, (parseInt(q('#scBar').value) || 1) - 1);
+    const copy = { ...JSON.parse(JSON.stringify(src)), bpm: song.bpm, offset: song.offset || 0, source: 'scanned chart', feel: {}, meter };
+    if (meters) copy.meters = meters; else delete copy.meters;
     delete copy.scan; if (song.tempoMap) copy.map = song.tempoMap;
     for (const [k, f] of Object.entries(src.feel)) copy.feel[+k + shift] = f;
     for (const n of copy.notes) { n.b += shift; n.p = n.b; n.t = grid.secAt(n.b); }
     await media.put(`${song.id}:drums`, copy);
-    song.meter = src.meter; song.drums = { notes: copy.notes.length, made: Date.now() }; save();
+    song.meter = meter; if (meters) song.meters = meters; else delete song.meters;
+    song.drums = { notes: copy.notes.length, made: Date.now() }; save();
     delete use.dataset.armed; use.textContent = 'Copy to the song';
     msg.innerHTML = `Done. <a href="#songs/${song.id}/practice">Open ${esc(song.title)}</a>. If it starts in the wrong place, copy it again with another bar number.`;
   };

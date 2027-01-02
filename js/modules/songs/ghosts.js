@@ -27,6 +27,8 @@
    the ride cymbal, or in triplets, are therefore skipped.
    ===================================================================== */
 
+import { Bars } from '../../core/meters.js';
+
 const SNARES = ['snare', 'rimshot', 'sideStick'], HATS = ['hihat', 'hihatOpen'], RIDES = ['ride', 'rideBell'];
 
 /* Settings. They were chosen on ONE funk song with a published chart (where
@@ -51,9 +53,11 @@ const odds = p => Math.log((p + 0.002) / (1.002 - Math.min(1, p)));
  *   fps     frames per second
  *   hits    [{ t, s, … }] the hits already found
  *   grid    a Grid (tempomap.js): where the beats are
+ *   song    a Bars (meters.js): where the bar lines are. Only bars of four beats are compared:
+ *           in a song that changes meter, the others are left alone
  * Returns the extra hits: [{ t, s: 'snare', strength, pooled: true }].
  */
-export function findGhosts(act, width, cols, fps, hits, grid, duration, set = GHOSTS) {
+export function findGhosts(act, width, cols, fps, hits, grid, duration, song = new Bars(), set = GHOSTS) {
   const frames = act.length / width, sure = hits.filter(h => h.t >= 0);
   if (sure.length < 40) return [];
   const count = list => sure.reduce((n, h) => n + list.includes(h.s), 0);
@@ -66,13 +70,17 @@ export function findGhosts(act, width, cols, fps, hits, grid, duration, set = GH
     for (const x of [1 / 3, 2 / 3]) if (Math.abs(u - x) < 0.045) three++; }
   if (three > four) return [];
   const per = 4, SLOTS = 16;
-  const firstBar = Math.ceil(grid.beatAt(0) / 4 - 0.01), bars = Math.floor(grid.beatAt(duration) / 4) - firstBar;
+  const starts = [], index = new Map(), from = grid.beatAt(0) - 0.04, to = grid.beatAt(duration);     // where each bar starts, and bar number → its place in the list
+  for (let b = song.barAt(from); song.start(b + 1) <= to; b++) if (song.len(b) === 4 && song.start(b) >= from) { index.set(b, starts.length); starts.push(song.start(b)); }
+  const bars = starts.length;
   if (bars < 8) return [];
+  // A moment → its slot: counted over all those bars, or -1 if it's in none of them.
+  const slotAt = t => { const b = Math.round(grid.beatAt(t) * per) / per, a = index.get(song.barAt(b)); return a === undefined ? -1 : a * SLOTS + (b - starts[a]) * per; };
 
   // For every slot of every bar: when it is, what the model felt, and what's already written.
   const n = bars * SLOTS, time = new Float32Array(n), felt = new Float32Array(n), has = new Uint8Array(n), look = new Float32Array(n * 3);
   for (let i = 0; i < n; i++) {
-    time[i] = grid.secAt((firstBar * 4) + i / per);
+    time[i] = grid.secAt(starts[Math.floor(i / SLOTS)] + (i % SLOTS) / per);
     const c = Math.round(time[i] * fps); let m = 0;
     for (let f = Math.max(0, c - 3); f <= Math.min(frames - 1, c + 3); f++) for (const k of cols) m = Math.max(m, act[f * width + k]);
     felt[i] = odds(m);
@@ -81,7 +89,7 @@ export function findGhosts(act, width, cols, fps, hits, grid, duration, set = GH
   const force = h => (h.vel ?? 0.5) * Math.sqrt(h.loud ?? 1), all = sure.filter(h => SNARES.includes(h.s)).map(force).sort((a, b) => a - b);
   const loud = all[Math.floor(all.length * 0.75)] || 1, soft = new Uint8Array(n);
   for (const h of sure) {
-    const i = Math.round((grid.beatAt(h.t) - firstBar * 4) * per); if (i < 0 || i >= n) continue;
+    const i = slotAt(h.t); if (i < 0) continue;
     if (SNARES.includes(h.s)) { has[i] = 1; if (force(h) < 0.7 * loud) soft[i] = 1; look[i * 3] = 1.4; }          // (counts double once squared)
     else if (h.s === 'kick') look[i * 3 + 1] = 1;
     else if (HATS.includes(h.s) || RIDES.includes(h.s)) look[i * 3 + 2] = 1;

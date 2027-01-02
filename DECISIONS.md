@@ -3,6 +3,48 @@
 Plain-language reasons behind the Toolkit's design, newest first.
 When something changes, add an entry rather than editing an old one.
 
+## January 2027: Meter changes within a song
+
+A song can now change meter at any bar: "7/8 from bar 12 on", or for a few bars only.
+You set the changes. The app doesn't guess them from the recording.
+
+**One place knows where the bar lines are.** The notation, the grid, the click, the loops, the
+waveform and the technique finder each used to divide by the length of a bar. Now they
+all ask `core/meters.js`. A song that never changes meter takes the same path and comes out exactly as before
+(checked on ten transcribed songs).
+
+**A change belongs to a bar number.** Charts and tabs number their bars, so that's what you'd copy from.
+If you correct an early change, the later ones keep their bar numbers and move along with the bar
+lines.
+
+**The notes don't move, only the bar lines.** After a 7/8 bar, though, every beat falls half a beat to
+the side. A beat that was divided in 16ths or triplets is then a different stretch of time, so
+those beats are divided again from where the notes were heard. Beats that stay in place
+keep everything, your edits included. Undo takes the whole change back.
+
+**7/8 is now cut correctly.** Beats were always counted in whole quarter notes, so in a 7/8 song every
+second bar started in the middle of one, and some bars didn't add up (14 of the 60 we checked). Beats now start at the bar line, and
+the last one in the bar is half as long. Old 7/8 transcriptions are corrected when you open them.
+
+**How odd bars are beamed and clicked.** 7/8 is beamed 2+2+3 and 5/8 as 2+3. That's our default, and the
+music may group them differently. The click counts quarter notes in x/4, 8ths in 5/8 or 7/8, and
+dotted quarters in 6/8. In x/16 it counts 8ths too, because clicking every 16th is a buzz at 200 BPM. A
+count-in uses the meter of the bar you start in.
+
+**Scanned charts follow printed time signatures.** They used to get the most common meter throughout.
+
+**The MIDI file includes the changes.** The recording rarely starts on a bar line, so the first meter is
+given twice: at the start and at bar 1. That way a music program can line up its bars with the song's.
+
+**How it was tested.** Besides made-up cases (400 random lists of meters, where every written bar has to add
+up), one song of the metal album was given the meters printed in its guitar tab, with the repeats
+written out: 170 bars in 7/8, 3/4, 6/4 and 4/4. The bars end where the drums end, and 73 of the
+201 crashes land on a bar line, against 36 with 4/4 throughout.
+
+**Also fixed:** with the click on, a song without a count-in started with an extra click a fraction of a second early.
+
+**Not tested:** by ear, on a phone, in Firefox, or the MIDI file in Ableton.
+
 ## January 2027: Fast metal drums, and PDFs in the Scanner
 
 Tested on a commercial metal album with its guitar tabs (not in this repository, and

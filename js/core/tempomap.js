@@ -174,8 +174,22 @@ export function findOne(map, hits, beatsPerBar) {
  * 16ths between the beats, and the nearest 16th is used instead.
  */
 export function setOne(map, sec, beatsPerBar) {
+  return startAt(map, beatNear(map, sec), beatsPerBar);
+}
+// The beat at `sec`, in the map's own numbering (see setOne for the rounding).
+function beatNear(map, sec) {
   const k = new Grid({ map }).beatAt(sec) - map.first, near = Math.round(k);
-  return startAt(map, (Math.abs(k - near) < 0.17 ? near : Math.round(k * 4) / 4) + map.first, beatsPerBar);
+  return (Math.abs(k - near) < 0.17 ? near : Math.round(k * 4) / 4) + map.first;
+}
+/**
+ * The same for a song whose meter changes. Its changes hang on bar numbers, so the
+ * bars have to keep theirs: everything moves just far enough to bring the
+ * nearest bar line to `sec`, or (if `line` is given) that beat number.
+ *   bars   from core/meters.js
+ */
+export function setLine(map, sec, bars, line = null) {
+  const k = beatNear(map, sec);
+  return { ...map, first: map.first + (line ?? bars.nearestLine(k)) - k };
 }
 // Renumber so that beat `k` starts a bar, and bar 1 is the first whole bar of the recording.
 function startAt(map, k, beatsPerBar) {
@@ -325,7 +339,8 @@ function isSteady(hits, { bpm }) {
  * beat is, and on test recordings the fixed tempo was usually right about that.
  *   hits       from the transcriber (or the notes of a saved transcription)
  *   song       { bpm, offset, meter }
- *   one        when beat 1 is, if that's known; otherwise it's guessed
+ *   one        when beat 1 is, if that's known; otherwise it's guessed. In a song with meter
+ *              changes (song.meters) it's exactly bar 1, so the changes stay on their bars
  * Returns the map to store with the song ({ first, times, low, high }, and bpm if
  * the song's BPM was wrong), or null.
  */
@@ -342,7 +357,8 @@ export function mapFor(hits, song, duration, one = null, always = false) {
   const calm = off.slice(7).map((_, i) => off.slice(i, i + 8).reduce((a, b) => a + b) / 8);
   const mid = [...calm].sort((a, b) => a - b)[calm.length >> 1], worst = Math.max(0, ...calm.map(x => Math.abs(x - mid)));
   if (!always && worst < 0.2) return null;
-  const map = one == null && Number.isInteger(bpb) ? findOne(r.map, hits, bpb) : setOne(r.map, one ?? song.offset ?? 0, bpb);
+  const map = song.meters ? setLine(r.map, one ?? song.offset ?? 0, null, 0)
+    : one == null && Number.isInteger(bpb) ? findOne(r.map, hits, bpb) : setOne(r.map, one ?? song.offset ?? 0, bpb);
   // `bpm` is only there when the song's own BPM turned out to be wrong: the caller should correct it.
   return { ...map, low: Math.round(r.low), high: Math.round(r.high), ...(other && { bpm: Math.round(r.bpm * 10) / 10 }) };
 }
