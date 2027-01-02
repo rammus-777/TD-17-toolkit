@@ -18,15 +18,17 @@ import { audio, CLICKS } from '../../core/audio.js';
 import { toDisplay, fromDisplay } from '../../core/metronome.js';
 import { logPanel, bestText } from '../../core/practice.js';
 import { lcm } from '../../core/poly.js';
+import { songList } from '../finder/library.js';
 
 const PRESETS = [[3, 2], [2, 3], [4, 3], [3, 4], [5, 4], [5, 3], [7, 4], [5, 2]];
 let el, app, poly, log, raf, startedHere = false, savedClick = true, ownsClick = false;
 
 export default {
   id: 'rhythm', title: 'Rhythm Lab',
-  mount(root, a) {
+  mount(root, a, rest = []) {
     el = root; app = a; poly = app.poly;
     const s = store.ui('poly') || {};
+    if (+rest[0] && +rest[1]) Object.assign(s, { a: +rest[0], b: +rest[1] });      // #rhythm/4/3, a link from a song
     Object.assign(poly, { a: s.a || 3, b: s.b || 2, muteA: !!s.muteA, muteB: !!s.muteB, soundA: s.soundA || 'clave', soundB: s.soundB || 'woodblock' });
     const opts = sel => Object.entries(CLICKS).map(([k, c]) => `<option value="${k}" ${k === sel ? 'selected' : ''}>${c.name}</option>`).join('');
     el.innerHTML = `
@@ -59,6 +61,7 @@ export default {
           <li>Slow is fine. The goal is that both layers stay even, not that the cycle is fast.</li>
         </ul></section>
         <section class="logit" id="pLog"></section>
+        <section id="pSongs"></section>
       </div>`;
     const q = id => el.querySelector('#' + id);
     q('pPresets').onclick = e => { const b = e.target.closest('button[data-a]'); if (b) setAB(+b.dataset.a, +b.dataset.b); };
@@ -76,6 +79,7 @@ export default {
     app.transport.addEventListener('state', onState);
     draw(); onTempo(); loop();
   },
+  route(rest = []) { if (+rest[0] && +rest[1]) setAB(+rest[0], +rest[1]); },
   unmount() {
     stop(); log?.dispose(); cancelAnimationFrame(raf);
     app.transport.removeEventListener('tempo', onTempo);
@@ -114,6 +118,7 @@ function draw() {
     row('A', 'ha', n / a) + row('B', 'hb', n / b);
   q('pSay').textContent = `Count ${n} even slices per cycle. A plays on ${Array.from({ length: a }, (_, i) => i * n / a + 1).join(', ')}; B plays on ${Array.from({ length: b }, (_, i) => i * n / b + 1).join(', ')}.`;
   drawBest(); log?.refresh();
+  songList(q('pSongs'), `poly:${a}:${b}`);
 }
 
 function drawBest() { el.querySelector('#pBest').innerHTML = bestText(`poly:${poly.a}:${poly.b}`); }

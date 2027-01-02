@@ -22,6 +22,7 @@
 import { CATEGORIES, RUDIMENTS, fullPattern } from './data.js';
 import { HYBRIDS } from './hybrids.js';
 import { parse, swapHands } from '../../core/notation.js';
+import { songList } from '../finder/library.js';
 
 /* Two sets share this screen: the 40 PAS rudiments and Vic Firth's 52
    hybrids. Each entry carries `set` so the list knows where it belongs. */
@@ -38,7 +39,7 @@ let trainer = { on: false, step: 4, every: 4, target: 120 };
 
 export default {
   id: 'rudiments', title: 'Rudiments',
-  mount(root, a) {
+  mount(root, a, rest = []) {
     el = root; app = a;
     trainer = { ...trainer, ...(store.ui('trainer') || {}) };
     el.innerHTML = `
@@ -87,6 +88,7 @@ export default {
             </div>
             <p class="saved" id="lgSaved" role="status"></p>
           </section>
+          <section id="rSongs"></section>
           <p class="source" id="rSource"></p>
         </article>
       </div>`;
@@ -159,9 +161,12 @@ export default {
     ro = new ResizeObserver(() => drawScore()); ro.observe($('rScore'));
 
     drawList();
-    select(store.ui('rudiment') || 'single-paradiddle', false);
+    select(rest[0] || store.ui('rudiment') || 'single-paradiddle', false);
     loop();
   },
+
+  // #rudiments/flam-tap opens that rudiment (links from a song).
+  route(rest = []) { if (rest[0]) select(rest[0], true); },
 
   unmount() {
     stopHere();
@@ -194,6 +199,7 @@ function select(id, userClick) {
   app.click.meter = r.meter; store.set('meter', r.meter); app.refreshBar?.();
   if (userClick && !app.transport.running) { app.transport.setBpm(r.bpm); store.set('bpm', app.transport.bpm); }
   drawScore(); onTempo(); drawBest(); drawTrainer();
+  songList(q('rSongs'), 'rudiment:' + r.id);
   if (wasPlaying) play();
   if (userClick && innerWidth < 800) q('rName').scrollIntoView({ block: 'start' });
 }

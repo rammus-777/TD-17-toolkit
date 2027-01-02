@@ -54,6 +54,12 @@ offline once it has been opened once.
   one by one, by dragging, or "every snare in the song/loop", then change them to any drum sound,
   accent/ghost them, move them, set how long cymbals ring, change a
   beat's feel (16ths, triplets, 16th triplets, 32nds), with undo.
+- **Technique finder** (under the drum part of a song or scanned chart): points
+  out blast beats, double bass, gallops, rolls, rudiments, polyrhythms and your
+  own techniques, with how sure it is, how fast they go and a button to loop
+  each passage. The Songs list can show only songs with one technique, and
+  Techniques, Rudiments and the Rhythm Lab list the songs that use what
+  you're practicing.
 - **Sounds**: manage your drum kits. Choose which ones the kit menus list,
   copy a kit and swap, tune or level single sounds, use your own sound
   files, load a whole sample pack from one .zip, and save a kit as one file.
@@ -88,7 +94,7 @@ js/core/                   shared machinery every section uses
   poly.js                  the polyrhythm layer
   practice.js              shared play button and practice-log panel
 js/modules/                one folder per section of the app
-  home/ rudiments/ techniques/ rhythm/ songs/ scanner/ sounds/ log/ data/
+  home/ rudiments/ techniques/ rhythm/ songs/ finder/ scanner/ sounds/ log/ data/
   rudiments/data.js        the 40 PAS rudiments
   rudiments/hybrids.js     the 52 Vic Firth hybrids
 vendor/vexflow-bravura.js  notation library (MIT licence, bundled for offline use)

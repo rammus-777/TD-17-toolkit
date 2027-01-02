@@ -23,6 +23,7 @@ import { media, newId } from '../../core/media.js';
 import { KIT_SOUNDS, PERC_SOUNDS, INSTRUMENTS } from '../../core/kit.js';
 import { Grid } from '../../core/tempomap.js';
 import { DrumPanel } from '../songs/drumedit.js';
+import { FinderPanel } from '../finder/panel.js';
 import { beatsPerBar } from '../songs/drumscore.js';
 import { ChartPlayer } from './chartplayer.js';
 import * as chart from './chart.js';
@@ -94,6 +95,7 @@ async function openScan(id) {
       <section id="scWork" hidden><progress id="scProg" max="1" value="0"></progress> <p class="hint" id="scProgText"></p><button id="scStop">Cancel</button></section>
       <div id="scResult"></div>
       <section class="drums" id="scDrums" hidden></section>
+      <section class="finder" id="scFinder" hidden></section>
       <section id="scAfter" hidden></section>
       <section id="scPages"></section>
     </div>`;
@@ -159,7 +161,7 @@ async function grayOf(blob, rot) {
 async function readAll(s) {
   const my = visit, msg = q('#scMsg'), work = q('#scWork'), pages = [];
   msg.textContent = ''; work.hidden = false; q('#scRead').disabled = true;
-  panel?.dispose(); panel = null; player?.dispose(); player = null; q('#scDrums').hidden = q('#scAfter').hidden = true; q('#scResult').innerHTML = '';
+  panel?.dispose(); panel = null; player?.dispose(); player = null; q('#scDrums').hidden = q('#scAfter').hidden = q('#scFinder').hidden = true; q('#scResult').innerHTML = '';
   const show = (i, done, text) => { q('#scProg').value = (i + done) / s.pages.length; q('#scProgText').textContent = s.pages.length > 1 ? `Page ${i + 1} of ${s.pages.length}: ${text}` : text; };
   let stop = false, meter = s.meter;     // a time signature also carries over to the next page
   try {
@@ -199,7 +201,13 @@ async function showChart(s, pages, score) {
   app.onSpace = () => { panel?.togglePlay(); return true; };
   q('#scDrums').hidden = q('#scAfter').hidden = false;
   drawChecks(s, per);
-  panel = new DrumPanel(q('#scDrums'), { song: s, app, player, scan: true, onChange: save, onDraw: (a, b) => { player.setScore(panel?.score || score); drawPhoto(a, b); } });
+  const finder = new FinderPanel(q('#scFinder'), { song: s, scan: true, go: (a, b) => {
+    const t = x => player.beat.grid.secAt(x);
+    player.setLoop(true, t(Math.max(0, a)), t(Math.min(b, player.end))); player.seek(t(Math.max(0, a)));
+    panel.showBeats(a); q('#dLoopBars').checked = true;
+    q('#scDrums').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } });
+  panel = new DrumPanel(q('#scDrums'), { song: s, app, player, scan: true, onScore: sc => finder.setScore(sc), onChange: save, onDraw: (a, b) => { player.setScore(panel?.score || score); drawPhoto(a, b); } });
   drawAfter(s, score);
 }
 
