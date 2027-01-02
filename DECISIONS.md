@@ -73,18 +73,39 @@ second each (https://www.guinnessworldrecords.com/world-records/632413-most-sing
 so a one-handed stream faster than that is called a likely gravity blast. The limits for
 double bass (7.5 a second, 8 in a row) and rolls (10 a second) are our own choice.
 
-**How it was tested.** On made-up parts from the app's own patterns at 160 to 240
-BPM, with 8% of the notes removed and the timing roughened, it found 82 to 99% of each blast
-beat and of straight 16ths on the kick, at the right speed. Gallops and triplets fell
-off at high speed (31% and 16% at 240). With 15% removed everything got patchier, gravity blasts most.
-On 814 minutes of human drumming in rock, funk, jazz and other styles without metal
-(Groove MIDI Dataset, Google Magenta, CC BY 4.0) it reported a blast twice, 4 seconds
-in all, and double bass once.
-Nobody has checked those recordings for real blasts, so even these may be right.
+**It taps along.** Real feet aren't even: on a fast recording the gaps between
+kicks swing between 70 and 120 milliseconds. Comparing each gap with the one
+before broke those passages into pieces. The finder now does what you'd do: it taps a steady
+beat along with the notes, nudges it to follow the band, and checks which taps
+have a note. A passage ends when too many taps are empty or too many notes fall between taps.
 
-**Not done yet:** a comparison with a metal recording whose techniques are known.
-Very fast playing is also where the transcriber loses the most notes.
-Flams and drags aren't transcribed from recordings, so they're only found in charts.
+**When it can't tell, it says so.** "Blast beat, type unclear" means a fast stream
+on kick and snare that doesn't settle into one pattern. "Double bass with gaps" means 16ths with
+holes, which may be the pattern or notes the transcriber missed. Short, uneven
+bursts are "Likely" at best.
+
+**How it was tested.** Three ways:
+
+- *Made-up parts* from the app's own patterns at 160 to 240 BPM, with 8% of the
+  notes removed and the timing roughened. It found 83 to 99% of most blasts
+  (gravity blasts 73 to 82%) and 97 to 99% of straight 16ths on the kick, at the right speed.
+  Gallops (91% at 160, 31% at 240) and triplets (97% at 160, 30% at 240) fall off at high
+  speed.
+- *Six songs from a metal album*, transcribed by the app. The blasts and double
+  bass came out at the tempo printed in each song's guitar tab, which the finder
+  never sees. In fast, busy passages, between 4 and 16% of the time had no technique named,
+  mostly fills. Nobody has written down what the drummer played, so we can't
+  say how many finds are right.
+- *False alarms:* 814 minutes of human drumming without metal (Groove MIDI
+  Dataset, Google Magenta, CC BY 4.0). It reported a blast four times, 7 seconds in all,
+  and double bass once. Nobody has checked those recordings for real blasts, so
+  even these may be right.
+
+**Weak spots.** Very fast playing is where the transcriber loses the most notes. A gravity
+blast above about 210 BPM can lose so many snare strokes that it looks like a
+traditional blast, so blasts that fast are only "Likely" and mention both. At the wrong tempo
+(half speed) short bursts of triplets and 16ths can be mixed up. Flams and drags aren't
+transcribed from recordings, so they're only found in charts.
 
 ## January 2027: The Scanner
 
