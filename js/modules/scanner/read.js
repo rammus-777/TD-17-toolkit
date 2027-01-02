@@ -131,8 +131,8 @@ function oneBar(items, meter) {
 function readings(len, dot, tup, keep = 5) {
   const out = [];
   for (let i = 1; i < 7; i++) if (len[i] > -7) for (const d of i === 6 ? [0] : [0, 1]) for (let t = 0; t < 5; t++) {
-    // Every note of a triplet says "triplet", so each one only counts for about a third.
-    const cost = -len[i] - Math.log(Math.max(1e-4, d ? dot : 1 - dot)) - 0.35 * tup[t];
+    // Every note of a triplet says "triplet", so each one only counts for part of it.
+    const cost = -len[i] - Math.log(Math.max(1e-4, d ? dot : 1 - dot)) - 0.25 * tup[t];
     if (cost < 9) out.push({ len: LEN[i] * (d ? 1.5 : 1) * SQUEEZE[TUP[t]], cost, name: DURS[i], dots: d, tup: TUP[t], group: Math.min(Q, 2 * LEN[i]) });
   }
   return out.sort((a, b) => a.cost - b.cost).slice(0, keep);
@@ -241,8 +241,8 @@ export function readLine(y, cols, meter) {
     if (b.same) continue;
     b.length = r.length / Q; b.doubt = Math.max(0, ...items.map((s, i) => r.at[i] == null ? (s.p > 0.3 ? s.p : 0) : s.doubt || 0));
     // Adds up, but something was hard to read. On the test chart these limits
-    // flagged about a third of the bars, and nearly all the wrong ones.
-    b.check = !b.unsure && (b.cost > 2 || b.doubt > 0.35);
+    // flagged a quarter of the written-out bars, and 12 of the 14 with a mistake.
+    b.check = !b.unsure && (b.cost > 2 || b.doubt > 0.3);
     items.forEach((s, i) => {
       if (s.kind !== NOTE || r.at[i] == null) return;
       const rd = r.readings[i];

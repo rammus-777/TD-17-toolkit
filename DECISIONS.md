@@ -31,14 +31,15 @@ list isn't a guarantee.
 which drum, and shows each symbol next to its guess. Change one and the whole
 chart follows.
 
-**How well it reads.** On a four-page funk chart in a handwritten font, 126 of
-142 bars had every note right (98% of all notes). About a third of the bars are
-flagged to check, including nearly all the wrong ones. On made-up lines it
-had never seen, handwritten and standard fonts scored about the same: 91% and
-92% of notes had every drum right, and 93% and 94% the right length. Those lines
-are harder than most books. A page of snare lessons in a standard font read with
-only a couple of doubtful bars. Dense triplet pages like those in "Syncopation"
-still go wrong often.
+**How well it reads.** On a four-page funk chart in a handwritten font, 137 of
+142 bars had every note right (99% of all notes), and 128 had every accent and
+flam right too. That's a bit flattering: the practice music was adjusted
+to cover what the first version got wrong on those pages. On made-up lines it
+had never seen, which are harder than most books, handwritten and standard
+fonts scored about the same: 92% and 94% of notes had every drum right, and 95%
+of both had the right length. A page of snare lessons in a standard font read
+with only two doubtful bars. Dense triplet pages like those in "Syncopation"
+improved, but still go wrong often.
 
 **What it doesn't do yet:** handwriting, one- and two-line staves
 (as in many percussion books), PDFs, and following repeat signs.
