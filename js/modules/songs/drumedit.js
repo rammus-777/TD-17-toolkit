@@ -46,7 +46,7 @@ import { loadPercussion } from '../../core/percussion.js';
 import { renderPattern } from '../../core/render.js';
 import * as ds from './drumscore.js';
 import { MeterPanel } from './meterpanel.js';
-import { LATIN_SETS } from './transcribe-core.js';
+import { LATIN_BOXES } from './transcribe-core.js';
 
 const RING_CHOICES = [[null, 'Let ring'], [0.25, '1/16 note'], [0.5, '1/8 note'], [1, '1 beat'], [2, '2 beats'], [4, '4 beats']];
 const UNDO_MAX = 100;
@@ -208,7 +208,7 @@ export class DrumPanel {
       this.box.innerHTML = `
         <h2>Drum transcription</h2>
         <p>Writes out the drum part as notation you can read, play along with and correct. It tells apart
-          kick, snare, rimshot, side stick, three toms, open, closed and pedal hi-hat, ride, ride bell and crash.
+          kick, snare, rimshot, side stick, three toms, open, half-open, closed and pedal hi-hat, ride, ride bell and crash.
           In Editing mode you can change any note to another sound.</p>
         ${hasDrums ? '' : '<p class="warn">Works much better on the Drums stem: split the song into stems first (above) if you can.</p>'}
         ${s.bpm ? '' : '<p class="hint">The song\'s tempo will be detected first, so the notes can be snapped to its beats.</p>'}
@@ -329,7 +329,7 @@ export class DrumPanel {
     const on = this.song.latin || [];
     return `<details class="latin" ${on.length ? 'open' : ''}><summary>Latin percussion (experimental)</summary>
       <p class="hint">Tick only what you can hear in this song. Mistakes are common, so check these notes.</p>
-      <div class="latinlist">${LATIN_SETS.map(x =>
+      <div class="latinlist">${LATIN_BOXES.map(x =>
         `<label class="chk"><input type="checkbox" data-latin="${x.id}" ${on.includes(x.id) ? 'checked' : ''}> ${x.name}</label>`).join('')}</div>
       <label class="chk"><input type="checkbox" id="dNoKit" ${this.song.noKit ? 'checked' : ''} ${on.length ? '' : 'disabled'}> No drum kit in this song, only percussion</label>
     </details>`;

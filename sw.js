@@ -18,7 +18,7 @@
    ===================================================================== */
 
 // BEGIN FILES (written by tools/update_sw.py, don't edit by hand)
-const VERSION = '39cedc3197e6';
+const VERSION = 'df09eef88eca';
 const FILES = [
   "./",
   "index.html",
@@ -74,6 +74,7 @@ const FILES = [
   "js/modules/songs/meterpanel.js",
   "js/modules/songs/player.js",
   "js/modules/songs/scorelayer.js",
+  "js/modules/songs/secondlook.js",
   "js/modules/songs/separate.js",
   "js/modules/songs/separate.worker.js",
   "js/modules/songs/spotify.js",
