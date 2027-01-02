@@ -21,7 +21,8 @@ import { store, esc, fmtDay, save } from '../../core/storage.js';
 import { media, packPCM, unpackPCM, newId, fmtBytes } from '../../core/media.js';
 import { decodeFile, wavBlob, saveBlob, fileName, fmtTime, RATE } from '../../core/audiofile.js';
 import { detectTempo } from '../../core/bpm.js';
-import { Grid, mapFor, setOne, shiftMap } from '../../core/tempomap.js';
+import { mapFor, setOne, setLine, shiftMap } from '../../core/tempomap.js';
+import { beatInfo, setMeter, sameMeters, nameOfMeter } from '../../core/meters.js';
 import { logPanel, RATINGS } from '../../core/practice.js';
 import { SongPlayer, MIN_RATE, MAX_RATE } from './player.js';
 import { Wave, peaksOf } from './wave.js';
@@ -29,6 +30,7 @@ import { separate, modelReady, hasWebGPU, STEMS, STEM_NAMES, MODEL_MB, MODEL_URL
 import { searchRecording, sortResults, KIND_NAMES, SORTS } from './lookup.js';
 import * as spotify from './spotify.js';
 import { DrumPanel } from './drumedit.js';
+import { MeterPanel } from './meterpanel.js';
 import { FinderPanel } from '../finder/panel.js';
 import { refresh as refreshFinds, itemsInSongs } from '../finder/library.js';
 
@@ -37,7 +39,7 @@ export const STATUS = [
   ['polishing', 'Polishing'], ['done', 'Got it']
 ];
 const statusName = k => (STATUS.find(s => s[0] === k) || STATUS[1])[1];
-const METERS = ['4/4', '3/4', '6/8', '12/8', '5/4', '7/8', '2/4'];
+const METERS = ['4/4', '3/4', '6/8', '12/8', '5/4', '7/8', '2/4', '6/4', '7/4', '5/8', '9/8'];
 
 let el, app, player = null, wave = null, log = null, raf = 0;
 let song = null, tab = 'practice';
@@ -47,6 +49,7 @@ let solo = null;       // name of the soloed stem, if any
 let urls = [];         // object URLs to release when leaving a page
 let bound = null;      // the player event handlers this page added (removed before re-adding)
 let drums = null;      // the drum transcription panel (drumedit.js)
+let meterPanel = null; // where the meter changes (meterpanel.js)
 
 const songs = () => store.data.songs;
 // The model's address. Normally the Hugging Face copy; can be pointed at
@@ -199,15 +202,6 @@ function openSong(s, t) {
    PRACTICE (the Stem lab)
    --------------------------------------------------------------------- */
 
-function beatInfo(s) {
-  if (!s.bpm) return null;
-  const [n, d] = s.meter || [4, 4];
-  // `grid` turns seconds into beats and back. s.tempoMap is there only for a
-  // song whose band speeds up and slows down (see core/tempomap.js).
-  return { bpm: s.bpm, offset: s.offset || 0, meter: [n, d], beatsPerBar: n * 4 / d, map: s.tempoMap || null,
-    grid: new Grid({ bpm: s.bpm, offset: s.offset || 0, map: s.tempoMap }) };
-}
-
 async function practiceTab(s) {
   const body = q('#sBody');
   if (!s.audio) {
@@ -285,7 +279,7 @@ async function practiceTab(s) {
         <button id="sHalf" title="Half the tempo">÷2</button><button id="sDouble" title="Double the tempo">×2</button>
         <button id="sTap">Tap</button>
         <button id="sDetect">Detect from audio</button>
-        <label>Time <select id="sMeter">${METERS.map(m => `<option ${m === (s.meter || [4, 4]).join('/') ? 'selected' : ''}>${m}</option>`).join('')}</select></label>
+        <label>Meter <select id="sMeter"></select></label>
       </div>
       <p class="hint" id="sBpmSrc"></p>
       <div class="trow">
@@ -294,6 +288,7 @@ async function practiceTab(s) {
       </div>
       <label class="chk" id="sFollowBox" hidden><input type="checkbox" id="sFollow"> Follow the band as it speeds up and slows down</label>
       <p class="hint" id="sFollowHint" hidden></p>
+      <details class="meterbox" id="sMeters"><summary></summary><div></div></details>
       <p class="hint">Turn the click on and listen: if it drifts or sits between beats, nudge it, tap again, or use ÷2 / ×2.</p>
     </section>
 
@@ -347,8 +342,8 @@ async function practiceTab(s) {
       } });
       drums = new DrumPanel(q('#sDrums'), { song: s, app, player, onScore: sc => finder.setScore(sc), onChange: what => {
         touch(s);
-        if (what === 'tempo') {         // the transcriber found the tempo: show it everywhere
-          q('#sBpm').value = s.bpm; showTempo(s);
+        if (what === 'tempo') {         // the transcriber found the tempo, or the meter was changed there: show it everywhere
+          q('#sBpm').value = s.bpm || ''; showTempo(s); showMeter(s);
           wave.beat = beatInfo(s); wave.draw(); showRate(s); showClickHint(s); showLoop(s);
         }
       } });
@@ -457,7 +452,7 @@ function showClickHint(s) {
 function snap(s, sec) {
   if (!s.bpm || store.ui('songSnap') === false) return Math.max(0, sec);
   const g = beatInfo(s).grid;
-  return Math.max(0, g.secAt(Math.round(g.beatAt(sec))));
+  return Math.max(0, g.secAt(beatInfo(s).bars.nearest(g.beatAt(sec))));
 }
 function setLoop(s, a, b, on) {
   a = Math.max(0, a); b = Math.min(player.duration || s.audio?.duration || b, b);
@@ -470,7 +465,7 @@ function setLoop(s, a, b, on) {
 function showLoop(s) {
   const { on, a, b } = player.loop;
   q('#sLoopOn').checked = on;
-  const beat = beatInfo(s), bars = beat && b > a ? (beat.grid.beatAt(b) - beat.grid.beatAt(a)) / beat.beatsPerBar : 0;
+  const beat = beatInfo(s), bars = beat && b > a ? beat.bars.pos(beat.grid.beatAt(b)) - beat.bars.pos(beat.grid.beatAt(a)) : 0;
   q('#sLoopText').textContent = b > a ? `${fmtTime(a)} – ${fmtTime(b)}${bars ? ` · ${Math.round(bars * 100) / 100} bars` : ''}` : 'Drag across the waveform, or use the buttons while it plays.';
 }
 
@@ -702,6 +697,15 @@ function showTempo(s) {
   q('#sFollow').checked = !!m;
   q('#sFollowHint').textContent = m ? 'Typing, tapping or detecting a tempo goes back to one fixed tempo.' : 'For songs played without a click, where a fixed tempo drifts away from the music. It uses the drum transcription to find every beat.';
 }
+/** The meter menu (the one the song starts in), and how many changes there are. */
+function showMeter(s) {
+  const menu = q('#sMeter'); if (!menu) return;
+  const now = nameOfMeter(s.meter || [4, 4]), n = s.meters?.length || 0;
+  menu.innerHTML = [...new Set([...METERS, now])].map(m => `<option ${m === now ? 'selected' : ''}>${m}</option>`).join('');
+  menu.parentNode.firstChild.textContent = n ? 'Starts in ' : 'Meter ';
+  q('#sMeters summary').textContent = n ? `Meter changes (${n})` : 'The meter changes during the song';
+  meterPanel?.draw();
+}
 function setupTempo(s) {
   const showSrc = () => showTempo(s);
   const changed = () => {
@@ -741,7 +745,22 @@ function setupTempo(s) {
   bpmIn.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); saveBpm(); } };
   q('#sHalf').onclick = () => s.bpm && setBpm(s.bpm / 2, (s.bpmSource || 'entered') + ', halved');
   q('#sDouble').onclick = () => s.bpm && setBpm(s.bpm * 2, (s.bpmSource || 'entered') + ', doubled');
-  q('#sMeter').onchange = e => { s.meter = e.target.value.split('/').map(Number); changed(); };
+  // A new meter moves the bar lines, not the beats, so nothing has to be snapped again and the song can keep playing.
+  // With a drum part open it goes through there, so its Undo covers it.
+  const useMeters = m => {
+    if (sameMeters(s, m)) return;
+    if (drums?.score) { drums.setMeters(m); return; }
+    s.meter = m.meter; if (m.meters) s.meters = m.meters; else delete s.meters;
+    touch(s); showMeter(s); showLoop(s);
+    player.beat = beatInfo(s); wave.beat = beatInfo(s); wave.draw();
+  };
+  q('#sMeter').onchange = e => useMeters(setMeter(s, 0, e.target.value.split('/').map(Number)));
+  meterPanel = new MeterPanel(q('#sMeters div'), {
+    get: () => s, set: useMeters, one: () => 1, where: 'Bar at the playhead',
+    bar: () => { const b = beatInfo(s); return b && player ? b.bars.barAt(b.grid.beatAt(player.position())) : 0; }
+  });
+  q('#sMeters').ontoggle = () => { if (q('#sMeters').open) meterPanel.draw(); };
+  showMeter(s);
   // Tap: the average gap between your last few taps.
   let taps = [];
   q('#sTap').onclick = () => {
@@ -770,6 +789,13 @@ function setupTempo(s) {
   q('#sDownbeat').onclick = () => {
     if (!s.bpm) { q('#sBpmSrc').textContent = 'Set the BPM first.'; return; }
     s.oneSet = true;                     // you've said where beat 1 is: transcribing keeps it
+    // In a song that changes meter, the bars keep their numbers (the changes hang on them): the nearest bar line moves here.
+    if (s.meters) {
+      const at = player?.position() || 0, { grid, bars, bpm } = beatInfo(s);
+      if (s.tempoMap) { s.tempoMap = setLine(s.tempoMap, at, bars); s.offset = Math.round(beatInfo(s).grid.secAt(0) * 1000) / 1000; }
+      else s.offset = Math.round((at - bars.nearestLine(grid.beatAt(at)) * 60 / bpm) * 1000) / 1000;
+      changed(); return;
+    }
     if (s.tempoMap) {
       s.tempoMap = setOne(s.tempoMap, player?.position() || 0, beatInfo(s).beatsPerBar);
       s.offset = Math.round(beatInfo(s).grid.secAt(0) * 1000) / 1000;

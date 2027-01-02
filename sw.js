@@ -18,7 +18,7 @@
    ===================================================================== */
 
 // BEGIN FILES (written by tools/update_sw.py, don't edit by hand)
-const VERSION = '198b11449dcb';
+const VERSION = '7b224efe3e4b';
 const FILES = [
   "./",
   "index.html",
@@ -30,6 +30,7 @@ const FILES = [
   "js/core/kit.js",
   "js/core/kits.js",
   "js/core/media.js",
+  "js/core/meters.js",
   "js/core/metronome.js",
   "js/core/notation.js",
   "js/core/oneshot.js",
@@ -64,6 +65,7 @@ const FILES = [
   "js/modules/songs/drumscore.js",
   "js/modules/songs/ghosts.js",
   "js/modules/songs/lookup.js",
+  "js/modules/songs/meterpanel.js",
   "js/modules/songs/player.js",
   "js/modules/songs/scorelayer.js",
   "js/modules/songs/separate.js",

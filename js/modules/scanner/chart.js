@@ -18,7 +18,8 @@
    ===================================================================== */
 
 import { INSTRUMENTS } from '../../core/kit.js';
-import { FEELS } from '../songs/drumscore.js';
+import { FEELS, fits } from '../songs/drumscore.js';
+import { barsOf, setMeter } from '../../core/meters.js';
 
 const r6 = x => Math.round(x * 1e6) / 1e6;
 
@@ -96,13 +97,17 @@ function accented(n, h, apart) {
  *   opts: { legend, ghosts (unaccented snares are ghost notes), bpm }
  */
 export function toScore(bars, { legend = {}, ghosts = false, bpm = 90 } = {}) {
-  const meter = commonMeter(bars), per = meter[0] * 4 / meter[1], apart = accentsApart(bars);
-  const score = { v: 1, scan: true, bpm, offset: 0, meter, feel: {}, notes: [], made: Date.now(), low: apart };
+  const apart = accentsApart(bars);
+  // A printed time signature counts from its bar on, so the chart can change meter.
+  let m = { meter: bars[0]?.meter || [4, 4] };
+  bars.forEach((b, i) => { m = setMeter(m, i, b.meter); });
+  const score = { v: 2, scan: true, bpm, offset: 0, meter: m.meter, ...(m.meters && { meters: m.meters }), feel: {}, notes: [], made: Date.now(), low: apart };
+  const at0 = barsOf(score);
   let id = 1, hat = null;                       // hat: an open hi-hat still ringing
   bars.forEach((b, i) => {
     for (const n of b.notes) {
-      if (n.t >= per - 1e-6) continue;
-      const at = r6(i * per + n.t), here = [];
+      if (n.t >= at0.len(i) - 1e-6) continue;
+      const at = r6(at0.start(i) + n.t), here = [];
       for (const h of n.heads) {
         const key = keyOf(h); let s = legend[key] || usual(h.pos, h.type);
         if (n.open && s === 'hihat') s = 'hihatOpen';
@@ -133,18 +138,13 @@ export function toScore(bars, { legend = {}, ghosts = false, bpm = 90 } = {}) {
 
 /** How each beat is divided: the simplest way that puts every note exactly on a step. */
 function setFeels(score) {
-  const beats = new Map(); for (const n of score.notes) { const k = Math.floor(n.b + 1e-6); if (!beats.has(k)) beats.set(k, []); beats.get(k).push(n); }
-  for (const [k, list] of beats) {
+  const beats = new Map(); for (const n of score.notes) { const { k, len } = barsOf(score).cellAt(n.b); if (!beats.has(k)) beats.set(k, { len, list: [] }); beats.get(k).list.push(n); }
+  for (const [k, { len, list }] of beats) {
     let best = null;
-    for (const f of [4, 3, 6, 8, 5, 7]) { const off = list.reduce((m, n) => Math.max(m, Math.abs((n.b - k) * f - Math.round((n.b - k) * f)) / f), 0); if (!best || off < best.off - 1e-4) best = { f, off }; }
+    for (const f of [4, 3, 6, 8, 5, 7]) { if (!fits(f, len)) continue; const off = list.reduce((m, n) => Math.max(m, Math.abs((n.b - k) * f - Math.round((n.b - k) * f)) / f), 0); if (!best || off < best.off - 1e-4) best = { f, off }; }
     if (best.f !== 4 && FEELS[best.f]) score.feel[k] = best.f;
     for (const n of list) { n.b = r6(k + Math.round((n.b - k) * best.f) / best.f); n.p = n.b; n.t = n.b * 60 / score.bpm; }
   }
-}
-
-function commonMeter(bars) {
-  const n = {}; for (const b of bars) { const k = b.meter.join('/'); n[k] = (n[k] || 0) + 1; }
-  const k = Object.keys(n).sort((a, b) => n[b] - n[a])[0]; return k ? k.split('/').map(Number) : [4, 4];
 }
 
 /** You named a symbol: change every note that came from it (your other edits stay). */

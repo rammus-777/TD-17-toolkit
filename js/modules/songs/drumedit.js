@@ -28,6 +28,8 @@
        Tap a beat's label (16 / 3 / 6 / 32) above the grid to change how
        that beat is divided; its notes snap again from where they were
        heard. Every edit can be undone.
+   - CHANGES METER: the button with the meter on it, next to the bar
+     number, opens a form for "7/8 from this bar on" (meterpanel.js).
    - SAVES a MIDI file of it, for Ableton or any DAW.
    ===================================================================== */
 
@@ -36,12 +38,14 @@ import { media, unpackPCM } from '../../core/media.js';
 import { decodeFile, saveBlob, fileName, fmtTime, RATE, cssColor } from '../../core/audiofile.js';
 import { detectTempo } from '../../core/bpm.js';
 import { Grid, mapFor, rightSpeed, sameMap } from '../../core/tempomap.js';
+import { barsOf, beatInfo, nameOfMeter } from '../../core/meters.js';
 import { findGhosts } from './ghosts.js';
 import { playHit, audio } from '../../core/audio.js';
 import { INSTRUMENTS, ALL_SOUNDS, KIT_SOUNDS, PERC_SOUNDS, voiceFor } from '../../core/kit.js';
 import { loadPercussion } from '../../core/percussion.js';
 import { renderPattern } from '../../core/render.js';
 import * as ds from './drumscore.js';
+import { MeterPanel } from './meterpanel.js';
 import { LATIN_SETS } from './transcribe-core.js';
 
 const RING_CHOICES = [[null, 'Let ring'], [0.25, '1/16 note'], [0.5, '1/8 note'], [1, '1 beat'], [2, '2 beats'], [4, '4 beats']];
@@ -66,6 +70,7 @@ export class DrumPanel {
     this.tool = 'select';
     this.multi = false;
     this.showAll = false;
+    this.metersOpen = false;      // the form for changing the meter
     this.showPerc = false;        // Latin percussion rows in the grid
     this.job = null;
     this.key = `${this.song.id}:drums`;
@@ -90,10 +95,13 @@ export class DrumPanel {
     const s = this.song;
     // The song's tempo or first beat changed since transcribing: re-snap.
     if (!this.scan && this.score && s.bpm && (Math.abs(this.score.bpm - s.bpm) > 1e-6 || Math.abs(this.score.offset - (s.offset || 0)) > 1e-6 || !sameMap(this.score.map, s.tempoMap))) {
-      ds.regrid(this.score, { bpm: s.bpm, offset: s.offset || 0, meter: s.meter, map: s.tempoMap });
+      ds.regrid(this.score, { bpm: s.bpm, offset: s.offset || 0, meter: s.meter, meters: s.meters, map: s.tempoMap });
       this.notice = 'The song\'s tempo or beat 1 changed since this was transcribed, so the notes were snapped to the new beat grid.';
       this.save();
     }
+    // The meter was changed before this drum part was open. Otherwise: is it an old one that needs its beats cut anew?
+    else if (!this.scan && this.score && !ds.sameMeters(this.score, s)) { ds.setMeters(this.score, { meter: s.meter || [4, 4], meters: s.meters }); this.save(); }
+    else if (this.score && ds.upgrade(this.score)) this.save();
     this.layer.score = this.score;
     if (this.score?.notes.some(n => INSTRUMENTS[n.s]?.perc)) loadPercussion();
     this.render(); this.onScore?.(this.score);
@@ -121,14 +129,24 @@ export class DrumPanel {
     const live = new Set(this.score.notes.map(n => n.id));
     for (const id of [...this.sel]) if (!live.has(id)) this.sel.delete(id);
     this.layer.score = this.score;
-    this.save(); this.draw();
+    this.meterToSong(); this.save(); this.draw();
+  }
+  /** Change where the bar lines are. `m`: { meter, meters }, see core/meters.js. */
+  setMeters(m) { this.edit(() => ds.setMeters(this.score, m)); this.meterPanel?.draw(); }
+  /* The click, the loops and the waveform use the song's meter, so it has to match the
+     drum part's. Checked after every edit, and after undo and redo too. */
+  meterToSong() {
+    const s = this.song, { meter, meters } = this.score;
+    if (this.scan || ds.sameMeters(s, this.score)) return;
+    s.meter = meter; if (meters) s.meters = meters; else delete s.meters;
+    this.useTempo();
   }
   step(from, to) {
     if (!from.length) return;
     to.push(JSON.stringify(this.score));
     this.score = JSON.parse(from.pop());
     this.layer.score = this.score;
-    this.sel.clear(); this.save(); this.draw();
+    this.sel.clear(); this.meterToSong(); this.save(); this.draw(); this.meterPanel?.draw();
   }
 
   /** The panel's Play button: the song and transcription together when
@@ -145,7 +163,7 @@ export class DrumPanel {
 
   /** Show the bars from beat a to beat b, and stay there. */
   showBeats(a) {
-    this.follow = false; this.page = Math.floor(a / this.bpb() + 1e-6);
+    this.follow = false; this.page = this.bars.barAt(a);
     const f = this.box.querySelector('#dFollow'); if (f) f.checked = false;
     this.draw();
   }
@@ -229,7 +247,9 @@ export class DrumPanel {
       <label class="chk" id="dPoolBox" hidden><input type="checkbox" id="dPool"> <span id="dPoolText"></span></label>
       <div class="pager trow">
         <button id="dPrev" aria-label="Earlier bars">◀</button><b id="dBars"></b><button id="dNext" aria-label="Later bars">▶</button>
+        <button id="dMeter" class="${this.metersOpen ? 'on' : ''}" aria-expanded="${this.metersOpen}"></button>
       </div>
+      <div id="dMeters" class="meterbox" ${this.metersOpen ? '' : 'hidden'}></div>
       ${this.scan ? '<div id="dPhoto" class="photo"></div>' : ''}
       <div class="paper"><div id="dScore" class="score"></div></div>
       <div id="dEdit" ${this.editing ? '' : 'hidden'}>
@@ -278,8 +298,17 @@ export class DrumPanel {
     $('dDel').onclick = () => this.confirm($('dDel'), 'Tap again to delete it', async () => {
       await media.del(this.key); this.score = null; this.layer.score = null; this.song.drums = null; this.onChange?.(); this.render(); this.onScore?.(null);
     });
-    $('dPrev').onclick = () => { this.follow = false; $('dFollow').checked = false; this.page -= this.barsShown(); this.draw(); };
-    $('dNext').onclick = () => { this.follow = false; $('dFollow').checked = false; this.page += this.barsShown(); this.draw(); };
+    $('dPrev').onclick = () => { this.follow = false; $('dFollow').checked = false; this.page -= this.barsShown(); this.draw(); this.meterPanel.draw(); };
+    $('dNext').onclick = () => { this.follow = false; $('dFollow').checked = false; this.page += this.barsShown(); this.draw(); this.meterPanel.draw(); };
+    $('dMeter').onclick = () => {
+      this.metersOpen = !this.metersOpen; $('dMeters').hidden = !this.metersOpen;
+      $('dMeter').classList.toggle('on', this.metersOpen); $('dMeter').setAttribute('aria-expanded', String(this.metersOpen));
+      if (this.metersOpen) this.meterPanel.draw();
+    };
+    this.meterPanel = new MeterPanel($('dMeters'), {
+      get: () => this.score, set: m => this.setMeters(m), bar: () => this.page, one: () => this.one, where: 'This bar',
+      go: bar => this.showBeats(this.bars.start(bar))
+    });
     if (this.editing) this.bindEditor();
     this._ro?.disconnect();
     this._ro = new ResizeObserver(() => this.draw());
@@ -334,9 +363,11 @@ export class DrumPanel {
     const w = this.box.clientWidth || 600;
     return w < 520 ? 1 : w < 900 ? 2 : 4;
   }
-  bpb() { return ds.beatsPerBar(this.score.meter); }
-  firstBar() { return Math.floor(Math.min(0, ...this.score.notes.map(n => n.b)) / this.bpb()); }
-  lastBar() { return Math.ceil(Math.max(1, ...this.score.notes.map(n => n.b + 0.01)) / this.bpb()); }
+  get bars() { return barsOf(this.score); }
+  // The number of the first bar. A scanned chart can start at any number, to match the ones printed in the book.
+  get one() { return this.scan ? this.song.first ?? 1 : 1; }
+  firstBar() { return this.bars.barAt(Math.min(0, ...this.score.notes.map(n => n.b))); }
+  lastBar() { return this.bars.barAt(Math.max(0, ...this.score.notes.map(n => n.b + 0.01))) + 1; }      // (the one after the last)
 
   /* ---------------- notation + grid drawing ---------------- */
 
@@ -346,11 +377,13 @@ export class DrumPanel {
     this.page = Math.max(this.firstBar(), Math.min(this.page, this.lastBar() - 1));
     const from = this.page, to = from + n;
     // Bar 0 and below: a pickup (notes before the first downbeat).
-    // A scanned chart can start at any number, to match the ones printed in the book.
-    const one = this.scan ? this.song.first ?? 1 : 1;
+    const one = this.one, bars = this.bars;
     this.box.querySelector('#dBars').textContent = this.scan ? (n === 1 ? `Bar ${from + one}` : `Bars ${from + one}–${Math.min(to, this.lastBar()) - 1 + one}`)
       : n === 1 ? (from + 1 <= 0 ? 'Pickup' : `Bar ${from + 1}`)
       : from + 1 <= 0 ? (to >= 1 ? `Pickup, bars 1–${to}` : 'Pickup') : `Bars ${from + 1}–${to}`;
+    // The meters of the bars on screen: "4/4", or "4/4, 7/8" if it changes here.
+    const here = [...new Set(Array.from({ length: n }, (_, i) => nameOfMeter(bars.meterOf(from + i))))].join(', ');
+    const mb = this.box.querySelector('#dMeter'); mb.textContent = `Meter: ${here}`; mb.setAttribute('aria-label', `Meter: ${here}. Change it`);
     this.box.querySelector('#dInfo').textContent =
       `${this.score.notes.length} notes` + (this.scan ? '' : ` · snapped to ${this.score.map ? `the band's tempo (${[...new Set([this.score.map.low, this.score.map.high])].join('–')} BPM)` : `${this.score.bpm} BPM`}`) + (this.sel.size ? ` · ${this.sel.size} selected` : '');
     // Ghost notes worked out from repeats rather than heard outright: say so, and let them be switched off.
@@ -377,7 +410,7 @@ export class DrumPanel {
       el.style.cursor = this.editing ? 'pointer' : '';
       el.onclick = this.editing ? () => this.pick(new Set(ids[i]), true) : null;
     });
-    this.pageBeats = [from * this.bpb(), to * this.bpb()];
+    this.pageBeats = [bars.start(from), bars.start(to)];
     this.onDraw?.(from, to);
     if (this.editing) {
       this.drawGrid(); this.selBar();
@@ -391,10 +424,11 @@ export class DrumPanel {
   layout() {
     const c = this.box.querySelector('#dGrid');
     const w = c.clientWidth || 600, rows = this.rows();
-    const L = Math.min(110, Math.max(70, w * 0.18)), H = 24, top = 26;
+    const L = Math.min(110, Math.max(70, w * 0.18)), H = 24, top = this.bars.varied ? 38 : 26;      // (room for the meter beside the bar number)
     const [b0, b1] = this.pageBeats;
     const bw = (w - L - 4) / (b1 - b0);
-    return { c, w, rows, L, H, top, b0, b1, bw, h: top + rows.length * H + 4 };
+    const cells = []; for (let b = this.bars.barAt(b0); this.bars.start(b) < b1; b++) cells.push(...this.bars.cells(b));
+    return { c, w, rows, L, H, top, b0, b1, bw, cells, h: top + rows.length * H + 4 };
   }
 
   drawGrid() {
@@ -416,23 +450,26 @@ export class DrumPanel {
       x.fillText(INSTRUMENTS[k].row || INSTRUMENTS[k].name, 6, y + H / 2, L - 10);
     });
     // Columns: steps, beats and bars; feel labels on top.
-    const bpb = this.bpb();
-    for (let k = Math.floor(b0); k < b1; k++) {
+    const bars = this.bars; let shown = '';
+    for (const { k, len, bar: nr } of g.cells) {
       const f = ds.feelOf(this.score, k), X = L + (k - b0) * bw;
-      for (let j = 1; j < f; j++) { x.fillStyle = line; x.globalAlpha = 0.5; x.fillRect(Math.round(X + j * bw / f), top, 1, rows.length * H); }
+      for (let j = 1; j < f * len - 1e-6; j++) { x.fillStyle = line; x.globalAlpha = 0.5; x.fillRect(Math.round(X + j * bw / f), top, 1, rows.length * H); }
       x.globalAlpha = 1;
-      const bar = ((k % bpb) + bpb) % bpb === 0;
+      const bar = k === bars.start(nr);
       x.fillStyle = bar ? ink : mute; x.fillRect(Math.round(X), bar ? 0 : top, bar ? 2 : 1, rows.length * H + (bar ? top : 0));
       x.fillStyle = f === 4 ? mute : red; x.textAlign = 'center';
-      x.fillText(String(ds.FEELS[f] && { 4: '16', 3: '3', 6: '6', 8: '32', 5: '5', 7: '7' }[f]), X + bw / 2, top / 2 + 2);
-      if (bar) { x.textAlign = 'left'; x.fillStyle = ink; x.fillText(String(Math.floor(k / bpb) + (this.scan ? this.song.first ?? 1 : 1)), X + 4, 8); }
+      x.fillText(String(ds.FEELS[f] && { 4: '16', 3: '3', 6: '6', 8: '32', 5: '5', 7: '7' }[f]), X + bw * len / 2, top - 11);
+      if (bar) {
+        const m = nameOfMeter(bars.meterOf(nr)), sig = bars.varied && m !== shown ? ` (${m})` : ''; shown = m;
+        x.textAlign = 'left'; x.fillStyle = ink; x.fillText(nr + this.one + sig, X + 4, 8);
+      }
     }
     // Notes.
     const rIdx = new Map(rows.map((k, i) => [k, i]));
     this.hits = [];
     for (const n of this.score.notes) {
       if (n.b < b0 - 1e-6 || n.b >= b1 - 1e-6 || !rIdx.has(n.s)) continue;
-      const k = Math.floor(n.b + 1e-6), f = ds.feelOf(this.score, k);
+      const f = ds.feelOf(this.score, bars.cellAt(n.b).k);
       const cw = bw / f, cx = L + (n.b - b0) * bw + cw / 2, cy = top + rIdx.get(n.s) * H + H / 2;
       const rad = Math.max(4, Math.min(9, cw / 2 - 1, H / 2 - 3));
       // Cymbal ring: a line to where it's choked.
@@ -466,10 +503,10 @@ export class DrumPanel {
   cellAt(px, py) {
     const { rows, L, H, top, b0, bw } = this.geom;
     if (px < L) return null;
-    const beat = b0 + (px - L) / bw, k = Math.floor(beat), f = ds.feelOf(this.score, k);
-    const j = Math.min(f - 1, Math.floor((beat - k) * f));
+    const beat = b0 + (px - L) / bw, { k, len } = this.bars.cellAt(beat), f = ds.feelOf(this.score, k);
+    const j = Math.min(Math.round(f * len) - 1, Math.floor((beat - k) * f));
     const r = Math.floor((py - top) / H);
-    return { sound: py < top ? null : rows[r] || null, k, j, at: k + j / f, header: py < top };
+    return { sound: py < top ? null : rows[r] || null, k, len, j, at: k + j / f, header: py < top };
   }
   noteAt(px, py) {
     let best = null, bd = Infinity;
@@ -534,7 +571,7 @@ export class DrumPanel {
       }
       if (d.moved) return;
       if (d.cell?.header) {                     // tap a beat label: next feel
-        const k = d.cell.k, next = ds.FEEL_ORDER[(ds.FEEL_ORDER.indexOf(ds.feelOf(this.score, k)) + 1) % ds.FEEL_ORDER.length];
+        const k = d.cell.k, can = ds.feelsFor(d.cell.len), next = can[(can.indexOf(ds.feelOf(this.score, k)) + 1) % can.length];
         this.edit(() => ds.resnapBeats(this.score, [k], next)); return;
       }
       if (this.tool === 'draw') {
@@ -586,7 +623,8 @@ export class DrumPanel {
     const notes = this.score.notes.filter(n => this.sel.has(n.id));
     const sounds = new Set(notes.map(n => n.s));
     const cymbals = notes.some(n => INSTRUMENTS[n.s]?.cymbal);
-    const beats = [...new Set(notes.map(n => Math.floor(n.b + 1e-6)))];
+    const cells = notes.map(n => this.bars.cellAt(n.b)), beats = [...new Set(cells.map(c => c.k))];
+    const can = ds.FEEL_ORDER.filter(f => cells.some(c => ds.feelsFor(c.len).includes(f)));      // (half a beat can't be a triplet)
     const feels = new Set(beats.map(k => ds.feelOf(this.score, k)));
     bar.innerHTML = `
       <div class="trow">
@@ -606,7 +644,7 @@ export class DrumPanel {
         ${cymbals ? `<label>Ring <select id="dRing">${RING_CHOICES.map(([v, t]) => `<option value="${v ?? ''}">${t}</option>`).join('')}</select></label>` : ''}
         <label>Feel of ${beats.length === 1 ? 'this beat' : `these ${beats.length} beats`} <select id="dFeel">
           ${feels.size > 1 ? '<option value="">(mixed)</option>' : ''}
-          ${ds.FEEL_ORDER.map(f => `<option value="${f}" ${feels.size === 1 && feels.has(f) ? 'selected' : ''}>${ds.FEELS[f].name}</option>`).join('')}
+          ${can.map(f => `<option value="${f}" ${feels.size === 1 && feels.has(f) ? 'selected' : ''}>${ds.FEELS[f].name}</option>`).join('')}
         </select></label>
         <button id="dDelSel" class="danger">Delete</button>
         <button id="dClear">Clear selection</button>
@@ -639,7 +677,7 @@ export class DrumPanel {
       if (!this.score || !this.player.beat || !this.box.isConnected) return;
       const pb = this.player.beatOf(this.player.position());
       if (this.follow && this.player.playing) {
-        const n = this.barsShown(), bar = Math.floor(pb / this.bpb());
+        const n = this.barsShown(), bar = this.bars.barAt(pb);
         const page = Math.floor((bar - this.firstBar()) / n) * n + this.firstBar();
         if (page !== this.page && page !== lastBar) { lastBar = page; this.page = page; this.draw(); return; }
       }
@@ -670,9 +708,7 @@ export class DrumPanel {
 
   /** The song's tempo was found or changed here: tell the player and the rest of the page. */
   useTempo() {
-    const s = this.song, [n, d] = s.meter || [4, 4];
-    this.player.beat = { bpm: s.bpm, offset: s.offset || 0, meter: [n, d], beatsPerBar: n * 4 / d, map: s.tempoMap || null,
-      grid: new Grid({ bpm: s.bpm, offset: s.offset || 0, map: s.tempoMap }) };
+    this.player.beat = beatInfo(this.song);
     this.onChange?.('tempo');
   }
 
@@ -741,10 +777,10 @@ export class DrumPanel {
           this.useTempo();
         }
       }
-      const grid = { bpm: s.bpm, offset: s.offset || 0, meter: s.meter || [4, 4], map: s.tempoMap };
+      const grid = { bpm: s.bpm, offset: s.offset || 0, meter: s.meter || [4, 4], meters: s.meters, map: s.tempoMap };
       // Faint ghost notes that only show up when repeated bars are compared.
-      if (!loopOnly && result.snare && ds.beatsPerBar(grid.meter) === 4) {
-        hits = [...hits, ...findGhosts(result.snare, 1, [0], 100, kit, new Grid(grid), duration)].sort((a, b) => a.t - b.t);
+      if (!loopOnly && result.snare) {
+        hits = [...hits, ...findGhosts(result.snare, 1, [0], 100, kit, new Grid(grid), duration, barsOf(s))].sort((a, b) => a.t - b.t);
       }
       const fresh = ds.fromHits(hits, grid);
       if (keep && this.score) {
@@ -766,7 +802,7 @@ export class DrumPanel {
         (loopOnly ? ' (Loop only.)' : '') + ' Turn on "Play it with the song" to compare, and use Editing mode to fix what it got wrong.';
       this.layer.score = this.score;
       if (this.score.notes.some(n => INSTRUMENTS[n.s]?.perc)) loadPercussion();
-      this.page = Math.floor(ds.beatOfSec(this.score, this.player.position()) / this.bpb());
+      this.page = this.bars.barAt(ds.beatOfSec(this.score, this.player.position()));
       this.save(); this.render();
     } catch (err) {
       this.job?.terminate?.(); this.job = null;

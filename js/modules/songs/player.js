@@ -21,10 +21,13 @@
    With the click off, the song plays on its own: the metronome in the
    bottom bar, if running, keeps its own tempo and isn't touched.
 
+   Where the bar lines are, in a song that changes meter, comes from
+   core/meters.js: the click gets the song's list of bars.
+
    LOOPS
-   The stretcher loops a section by itself. If the section is a whole
-   number of beats (loop points snap to beats by default) the click simply
-   carries on; otherwise it's re-lined up at each repeat.
+   The stretcher loops a section by itself. At each repeat we only tell the
+   clock "this moment is now called beat A again", so the click carries on
+   and its first beat stays on the song's.
    ===================================================================== */
 
 import SignalsmithStretch from '../../../vendor/signalsmith/SignalsmithStretch.mjs';
@@ -44,7 +47,7 @@ export class SongPlayer extends EventTarget {
     this.playing = false; this.pausedAt = 0;
     this.anchor = { out: 0, in: 0 };          // "at audio time `out`, the song was at `in` seconds"
     this.loop = { on: false, a: 0, b: 0 };
-    this.beat = null;                         // { bpm, offset, beatsPerBar, meter, grid } when the song's tempo is known
+    this.beat = null;                         // from beatInfo() in core/meters.js, when the song's tempo is known
     this.click = false; this.countIn = false;
     this.wantClock = false;                   // something else follows the song's beats (a transcription playing along)
     this.startedClock = false;
@@ -106,6 +109,9 @@ export class SongPlayer extends EventTarget {
     return p;
   }
 
+  get beat() { return this._beat; }
+  // Changed while playing (you added a meter change): the click follows from the next bar on.
+  set beat(b) { this._beat = b; if (b && this.playing && this.usedClock) { this.app.click.follow(b); this.app.refreshBar?.(); } }
   beatOf(sec) { return this.beat ? this.beat.grid.beatAt(sec) : 0; }
   /** The song's own tempo at a moment (it only varies if the song has a tempo map). */
   bpmOf(sec) { return this.beat.grid.bpmAt(sec); }
@@ -119,7 +125,7 @@ export class SongPlayer extends EventTarget {
     // to play, or a transcription playing along. Otherwise the song plays on
     // its own and a running metronome carries on independently.
     const useClock = !!this.beat && (this.click || this.countIn || this.wantClock);
-    const countSec = useClock && this.countIn ? this.beat.beatsPerBar * 60 / (this.bpmOf(from) * this.rate) : 0;
+    const { bars } = this.beat || {}, countSec = useClock && this.countIn ? bars.len(bars.barAt(this.beatOf(from))) * 60 / (this.bpmOf(from) * this.rate) : 0;
     const t0 = ctx.currentTime + LEAD + countSec;
     this._applyLoop();
     this.node.schedule({ output: t0, input: from, rate: this.rate, active: true });
@@ -180,10 +186,10 @@ export class SongPlayer extends EventTarget {
 
   _startClock(t0, from) {
     const { transport, click } = this.app;
-    click.meter = this.beat.meter || [4, 4]; this.app.refreshBar?.();
+    click.follow(this.beat, this.countIn ? this.beatOf(from) : null); this.app.refreshBar?.();
     click.enabled = this.click;
     click.forceUntil = this.countIn ? this.beatOf(from) : 0;
-    if (!transport.running) { this.startedClock = true; transport.start(); }
+    if (!transport.running) { this.startedClock = true; transport.start(0, true); }      // (quiet: or beat 0 would click a moment before the song's first beat)
     this._alignClock(t0, from);
   }
 
@@ -210,7 +216,8 @@ export class SongPlayer extends EventTarget {
     if (!this.usedClock) return;
     this.usedClock = false;
     const { transport, click } = this.app;
-    click.enabled = true; click.forceUntil = 0;
+    click.enabled = true; click.forceUntil = 0; click.meter = click.meter;      // (forgets the song's bars)
+    this.app.refreshBar?.();
     if (this.startedClock) { this.startedClock = false; transport.stop(); }
   }
 
@@ -241,9 +248,11 @@ export class SongPlayer extends EventTarget {
     if (now + 0.15 >= this.nextWrap) {
       const { a, b } = this.loop, tw = this.nextWrap;
       if (this.beat && this.usedClock) {
-        const beats = this.beatOf(b) - this.beatOf(a);
-        if (Math.abs(beats - Math.round(beats)) < 0.02) this.app.transport.relabel(Math.round(beats));
-        else this.app.transport.align(tw, this.beatOf(a));
+        // The end of the loop and its start are the same moment from here on. (A bar of 7/8 is 3.5
+        // beats, so this must work for any length, not just whole beats.)
+        const beats = this.beatOf(b) - this.beatOf(a), whole = Math.round(beats);
+        this.app.transport.relabel(Math.abs(beats - whole) < 0.02 ? whole : beats);
+        this.app.click.forceUntil = -Infinity; this.app.click.countIn = null;       // the count-in is over
       }
       this.anchor = { out: tw, in: a };
       this._planWrap();

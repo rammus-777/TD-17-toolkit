@@ -411,3 +411,18 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .passages button[aria-pressed=true]{border-color:var(--red);box-shadow:inset 0 0 0 1px var(--red)}
 .insongs a{display:block;padding:10px 14px;border-radius:12px;background:var(--panel);text-decoration:none}
 .insongs .meta{display:block;color:var(--mute);font-size:14px}
+
+/* ---- meter changes (modules/songs/meterpanel.js) ---- */
+.meterbox{margin:10px 0}
+.meterbox[hidden]{display:none}
+div.meterbox{padding:12px 14px;border-radius:12px;background:var(--panel)}
+.meterbox summary{cursor:pointer;min-height:44px;padding:10px 0;font-weight:600}
+.mform input[type=number]{width:5em}
+.mpick{display:inline-flex;gap:8px;align-items:center}.mpick input[type=number]{width:4em}
+.mlist{list-style:none;margin:8px 0;padding:0;display:flex;flex-wrap:wrap;gap:8px}
+.mlist li{display:flex;align-items:center;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
+.mlist li>*{border:0;background:none;padding:8px 12px;min-height:44px;display:inline-flex;align-items:center;gap:.3em}
+.mlist [data-del]{padding:8px 14px 8px 4px;color:var(--mute)}
+.bar .nowmeter{font:700 20px "Barlow Condensed",sans-serif;min-width:2.4em;text-align:right}
+.bar .nowmeter[hidden]{display:none}
+@media(max-width:520px){.bar .nowmeter{display:none}}

@@ -11,7 +11,7 @@
 
 import { store, esc, save } from '../../core/storage.js';
 import { fmtTime } from '../../core/audiofile.js';
-import { beatsPerBar } from '../songs/drumscore.js';
+import { barsOf } from '../../core/meters.js';
 import { find, remember } from './library.js';
 import { itemOf, progress } from './catalog.js';
 
@@ -85,16 +85,17 @@ export class FinderPanel {
       if (all) { this.all.add(all.dataset.all); this.draw(); }
       if (!p) return;
       this.box.querySelectorAll('button[data-f]').forEach(b => b.setAttribute('aria-pressed', String(b === p)));
-      const f = this.finds[+p.dataset.f], per = beatsPerBar(this.score.meter);
+      const f = this.finds[+p.dataset.f], bars = barsOf(this.score);
       // Whole bars make a loop you can count.
-      this.go(Math.floor(f.from / per + 0.02) * per, Math.max(Math.ceil(f.to / per - 0.02), Math.floor(f.from / per + 0.02) + 1) * per);
+      const a = Math.floor(bars.pos(f.from) + 0.02), z = Math.max(Math.ceil(bars.pos(f.to) - 0.02), a + 1);
+      this.go(bars.start(a), bars.start(z));
     };
     if (here) this.box.querySelector(`[data-kind="${CSS.escape(here.kind)}"]`)?.scrollIntoView({ block: 'center' });
   }
 
   card(g) {
-    const per = beatsPerBar(this.score.meter), one = this.scan ? this.song.first ?? 1 : 1, last = Math.max(...this.score.notes.map(n => n.b), 1), first = Math.min(0, ...this.score.notes.map(n => n.b));
-    const at = b => 100 * (b - first) / (last - first), bar = b => Math.floor(b / per + 0.02) + one;
+    const bars = barsOf(this.score), one = this.scan ? this.song.first ?? 1 : 1, last = Math.max(...this.score.notes.map(n => n.b), 1), first = Math.min(0, ...this.score.notes.map(n => n.b));
+    const at = b => 100 * (b - first) / (last - first), bar = b => Math.floor(bars.pos(b) + 0.02) + one;
     const fast = g.list.reduce((a, f) => (f.ladder || 0) > (a.ladder || 0) ? f : a), slow = g.list.every(f => f.slow);
     const speed = g.top && WHAT[g.kind] ? `Fastest: ${WHAT[g.kind]} at ♩ = ${Math.round(g.top)}${fast.rate ? ` (${fast.rate.toFixed(1)} strokes a second)` : ''}.` : '';
     // Your own best, when the speed ladder and the song can be compared.
