@@ -18,7 +18,7 @@
    ===================================================================== */
 
 // BEGIN FILES (written by tools/update_sw.py, don't edit by hand)
-const VERSION = 'ba499797ede3';
+const VERSION = 'a78bb618155f';
 const FILES = [
   "./",
   "index.html",

@@ -279,6 +279,9 @@ export function rightSpeed(hits, song, duration) {
 function fitSteady(hits, { bpm, offset }) {
   let best = { v: -1 };
   for (let b = bpm * 0.995; b <= bpm * 1.005; b += 0.01) { const c = clock(hits, b); if (c.v > best.v) best = { ...c, b }; }
+  // Clicks are nearly always set to a whole number, so prefer that if it fits as well (199.98 is really 200).
+  const whole = Math.round(best.b);
+  if (Math.abs(best.b - whole) <= 0.05) { const c = clock(hits, whole); if (c.v > 0.97 * best.v) best = { ...c, b: whole }; }
   // Keep beat 1 where it was, moved onto the nearest 16th.
   const step = 15 / best.b, k = Math.round(offset / step - best.turn);
   return { bpm: Math.round(best.b * 100) / 100, offset: Math.max(0, Math.round((k + best.turn) * step * 1000) / 1000), v: best.v };
