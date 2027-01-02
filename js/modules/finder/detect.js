@@ -94,9 +94,10 @@ function unknownSpeed(f) {
 function prepare(score, { tempo = 0 } = {}) {
   /* A scanned chart has no recording, so no speed until you say so. Until then
      we assume 16ths at 180 ("if it's played fast") and mark the speeds as unknown. */
-  const scan = !!score.scan, known = !scan || tempo > 0;
+  const scan = !!score.scan, known = !scan || tempo > 0 || !!score.tempos;
   const secs = scan ? 60 / (tempo || 180) : 0;
-  const notes = score.notes.map(n => ({ ...n, t: scan ? n.b * secs : n.t })).sort((a, b) => a.t - b.t);
+  // (A chart with tempo changes does say how fast it goes: the seconds of its own grid count.)
+  const timed = !scan || !!score.tempos, notes = score.notes.map(n => ({ ...n, t: timed ? n.t : n.b * secs })).sort((a, b) => a.t - b.t);
   const pick = set => dedupe(notes.filter(n => set.has(n.s)));
   return {
     score, notes, scan, known,
@@ -104,7 +105,7 @@ function prepare(score, { tempo = 0 } = {}) {
     // What the hands play on the drums, stroke by stroke: a note written as a roll is several strokes.
     hands: dedupe(notes.filter(n => SNARE.has(n.s) || TOM.has(n.s) || n.s === 'sideStick' || n.s === 'tomCrossStick')).flatMap(n => {
       const k = n.roll?.n || 1; if (k < 2) return [n];
-      const beat = scan ? secs : 60 / score.bpm;
+      const beat = score.tempos ? 60 / gridOf(score).bpmAt(n.t) : scan ? secs : 60 / score.bpm;
       return Array.from({ length: k }, (_, i) => ({ ...n, b: n.b + i * n.roll.len / k, t: n.t + i * n.roll.len / k * beat, ...(i ? { flam: 0, d: undefined } : {}), hand: k > 2 ? null : n.hand }));
     })
   };

@@ -111,6 +111,14 @@ export class Wave {
         }
       }
     }
+    // Where the tempo changes, so you can see whether it's in the right place.
+    if (this.beat?.grid.knots) {
+      g.font = '600 11px Barlow, system-ui, sans-serif'; g.textBaseline = 'bottom'; g.fillStyle = red;
+      this.beat.grid.knots.forEach((k, i, all) => {
+        if (!i || k.bpm === all[i - 1].bpm || k.sec < a || k.sec > b) return;
+        g.fillRect(Math.round(X(k.sec)), top, 1, h - top); g.fillText(`♩=${Math.round(k.bpm)}`, X(k.sec) + 3, h);
+      });
+    }
     // The waveform: one bar per pixel, the loudest block under it.
     g.fillStyle = ink;
     const per = span * (RATE / BLOCK) / w;

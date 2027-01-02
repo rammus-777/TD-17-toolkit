@@ -46,7 +46,7 @@ function songGroup(meter, at) {
 /**
  * pattern.bars, if given, lists the bars one by one: [{ start, len, meter }]. They can then have
  * different meters, and a new time signature is drawn wherever it changes. Without it, every bar
- * has the meter `meter`.
+ * has the meter `meter`. A bar with `bpm` gets a tempo mark: ♩ = 150.
  * opts (all optional):
  *   repeat   false = no repeat signs (a transcription isn't a loop)
  *   firstBar the bar number of the first bar, shown above each line
@@ -94,6 +94,8 @@ export function renderPattern(container, pattern, meter, opts = {}) {
     if (repeat && b === 0) stave.setBegBarType(Flow.Barline.type.REPEAT_BEGIN);
     if (repeat && b === bars - 1) stave.setEndBarType(Flow.Barline.type.REPEAT_END);
     if (opts.firstBar != null && first) stave.setMeasure(opts.firstBar + b);
+    // (High enough to clear the beams, and to the right of the bar number.)
+    if (list[b].bpm) { stave.setTempo({ duration: 'q', bpm: Math.round(list[b].bpm) }, -44); stave.getModifiers().at(-1).setShiftX(first ? 14 : 8); }
     stave.setContext(ctx).draw();
 
     const inBar = notes.filter(n => n.beat >= start - 1e-6 && n.beat < start + len - 1e-6);

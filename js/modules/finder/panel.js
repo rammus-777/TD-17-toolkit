@@ -69,7 +69,7 @@ export class FinderPanel {
     const inRest = here && rest.includes(here);
     this.box.innerHTML = `
       <h2>Techniques in this ${this.scan ? 'chart' : 'song'}</h2>
-      ${this.scan ? `<p><label>Tempo it's played at: ♩ = <input type="number" id="fTempo" min="20" max="400" inputmode="numeric" value="${this.song.tempo || ''}" placeholder="?"></label>
+      ${this.scan && !this.score.tempos ? `<p><label>Tempo it's played at: ♩ = <input type="number" id="fTempo" min="20" max="400" inputmode="numeric" value="${this.song.tempo || ''}" placeholder="?"></label>
         <span class="hint">${this.song.tempo ? '' : 'Blast beats and double bass depend on speed, so type it for a better answer.'}</span></p>` : ''}
       ${main.length ? `<ul class="finds">${main.map(g => this.card(g)).join('')}</ul>` : `<p class="hint">No blast beats, double bass, polyrhythms, or techniques or exercises of your own found${rest.length ? '' : ', and no rudiments'}.</p>`}
       ${rest.length ? `<details class="findmore" ${inRest || this.restOpen ? 'open' : ''}><summary>Rudiments that would fit (${rest.length})</summary>

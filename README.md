@@ -55,7 +55,7 @@ offline once it has been opened once.
   one by one, by dragging, or "every snare in the song/loop", then change them to any drum sound,
   accent/ghost them, move them, set how long cymbals ring, change a
   beat's feel (16ths, triplets, 16th triplets, 32nds), with undo. The
-  **Meter** button changes the meter from any bar on, or for a few bars.
+  **Meter, tempo** button changes the meter or the tempo from any bar on, or for a few bars.
 - **Technique finder** (under the drum part of a song or scanned chart): points
   out blast beats, double bass, gallops, rolls, rudiments, polyrhythms and your
   own techniques, with how sure it is, how fast they go and a button to loop
@@ -89,7 +89,7 @@ js/core/                   shared machinery every section uses
   audio.js                 sound engine: synth drums and the click
   transport.js             the one clock: tempo, play/stop, scheduling
   tempomap.js              the beats of a song whose tempo drifts
-  meters.js                the bar lines of a song whose meter changes
+  meters.js                the bar lines and tempos of a song whose meter or tempo changes
   metronome.js             the click layer and the bottom bar
   notation.js              the pattern language, strokes, the pattern player
   render.js                draws patterns as notation (uses VexFlow)

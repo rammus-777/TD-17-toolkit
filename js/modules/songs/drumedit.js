@@ -28,8 +28,9 @@
        Tap a beat's label (16 / 3 / 6 / 32) above the grid to change how
        that beat is divided; its notes snap again from where they were
        heard. Every edit can be undone.
-   - CHANGES METER: the button with the meter on it, next to the bar
-     number, opens a form for "7/8 from this bar on" (meterpanel.js).
+   - CHANGES METER AND TEMPO: the button with the meter on it, next to the
+     bar number, opens a form for "7/8 from this bar on" or "150 BPM from
+     this bar on" (meterpanel.js).
    - SAVES a MIDI file of it, for Ableton or any DAW.
    ===================================================================== */
 
@@ -37,8 +38,8 @@ import { store, esc } from '../../core/storage.js';
 import { media, unpackPCM } from '../../core/media.js';
 import { decodeFile, saveBlob, fileName, fmtTime, RATE, cssColor } from '../../core/audiofile.js';
 import { detectTempo } from '../../core/bpm.js';
-import { Grid, mapFor, rightSpeed, sameMap } from '../../core/tempomap.js';
-import { barsOf, beatInfo, nameOfMeter } from '../../core/meters.js';
+import { Grid, mapFor, rightSpeed, sameMap, fitPart } from '../../core/tempomap.js';
+import { barsOf, beatInfo, nameOfMeter, gridFor, tempoOf, startTempoAt } from '../../core/meters.js';
 import { findGhosts } from './ghosts.js';
 import { playHit, audio } from '../../core/audio.js';
 import { INSTRUMENTS, ALL_SOUNDS, KIT_SOUNDS, PERC_SOUNDS, voiceFor } from '../../core/kit.js';
@@ -93,15 +94,19 @@ export class DrumPanel {
   /* ---------------- loading and saving ---------------- */
 
   async load() {
-    this.score = await media.get(this.key) || null;
+    const before = this.score && JSON.stringify(this.score);      // (only if this drum part was open already)
+    if (!this.score) this.score = await media.get(this.key) || null;
     const s = this.song;
     // The song's tempo or first beat changed since transcribing: re-snap.
     if (!this.scan && this.score && s.bpm && (Math.abs(this.score.bpm - s.bpm) > 1e-6 || Math.abs(this.score.offset - (s.offset || 0)) > 1e-6 || !sameMap(this.score.map, s.tempoMap))) {
-      ds.regrid(this.score, { bpm: s.bpm, offset: s.offset || 0, meter: s.meter, meters: s.meters, map: s.tempoMap });
+      ds.regrid(this.score, { bpm: s.bpm, offset: s.offset || 0, meter: s.meter, meters: s.meters, tempos: s.tempos, map: s.tempoMap });
+      // Undo can take it back: it puts the song's tempo back as well (see timingToSong).
+      if (before) { this.undo.push(before); this.redo = []; }
       this.notice = 'The song\'s tempo or beat 1 changed since this was transcribed, so the notes were snapped to the new beat grid.';
       this.save();
     }
-    // The meter was changed before this drum part was open. Otherwise: is it an old one that needs its beats cut anew?
+    // The meter or tempo was changed before this drum part was open. Otherwise: is it an old one that needs its beats cut anew?
+    else if (!this.scan && this.score && s.bpm && !ds.sameTempos(this.score, s)) { ds.setTiming(this.score, s); this.save(); }
     else if (!this.scan && this.score && !ds.sameMeters(this.score, s)) { ds.setMeters(this.score, { meter: s.meter || [4, 4], meters: s.meters }); this.save(); }
     else if (this.score && ds.upgrade(this.score)) this.save();
     this.layer.score = this.score;
@@ -131,24 +136,50 @@ export class DrumPanel {
     const live = new Set(this.score.notes.map(n => n.id));
     for (const id of [...this.sel]) if (!live.has(id)) this.sel.delete(id);
     this.layer.score = this.score;
-    this.meterToSong(); this.save(); this.draw();
+    this.timingToSong(); this.save(); this.draw();
   }
-  /** Change where the bar lines are. `m`: { meter, meters }, see core/meters.js. */
-  setMeters(m) { this.edit(() => ds.setMeters(this.score, m)); this.meterPanel?.draw(); }
-  /* The click, the loops and the waveform use the song's meter, so it has to match the
+  /** Change where the bar lines are ({ meter, meters }) or how fast it goes ({ bpm, tempos }), see core/meters.js. */
+  setTiming(m) {
+    const sc = this.score, { transport } = this.app;
+    if (this.scan && 'bpm' in m && !m.tempos && !sc.tempos) {
+      // A chart that keeps one tempo goes at the tempo in the bottom bar. Nothing in it changes.
+      transport.setBpm(m.bpm); store.set('bpm', transport.bpm);
+    } else this.edit(() => {
+      if (!('bpm' in m) && !sc.tempos) { ds.setMeters(sc, m); return; }
+      const x = { ...sc, tempoMap: sc.map, ...m };
+      if (x.tempos) delete x.tempoMap;                // you say what the tempo is now, so stop following the band
+      ds.setTiming(sc, x);
+    });
+    this.meterPanel?.draw();
+  }
+  /* The click, the loops and the waveform use the song's meter and tempo, so those have to match the
      drum part's. Checked after every edit, and after undo and redo too. */
-  meterToSong() {
-    const s = this.song, { meter, meters } = this.score;
-    if (this.scan || ds.sameMeters(s, this.score)) return;
-    s.meter = meter; if (meters) s.meters = meters; else delete s.meters;
+  timingToSong() {
+    const s = this.song, { bpm, offset, meter, meters, tempos, map } = this.score;
+    if (this.scan || ds.sameMeters(s, this.score) && ds.sameTempos(s, this.score) && s.bpm === bpm && (s.offset || 0) === (offset || 0) && sameMap(s.tempoMap, map)) return;
+    const put = (k, v) => { if (v) s[k] = v; else delete s[k]; };
+    if (s.bpm !== bpm) { s.bpm = bpm; s.bpmSource = 'entered'; }
+    s.offset = offset || 0; s.meter = meter; put('meters', meters); put('tempos', tempos); put('tempoMap', map);
     this.useTempo();
+  }
+  /** What the meter and tempo form works on. A chart without tempo changes goes at the tempo in the bottom bar. */
+  get timing() { return this.scan && !this.score.tempos ? { ...this.score, bpm: Math.round(this.app.transport.bpm * 100) / 100 } : this.score; }
+  /** Which tempo and starting point fit the drum hits between the tempo change at `bar` and the next one? → { bpm, tempos, v } or null */
+  fitTempo(bar) {
+    const sc = this.score, grid = gridFor(sc), bars = barsOf(sc), at = grid.secAt(bars.start(bar)), next = sc.tempos.find(c => c.bar > bar);
+    const end = next ? grid.secAt(bars.start(next.bar)) : Infinity;
+    // Filled-in ghost notes were placed on the beats, so they'd prove nothing.
+    const fit = fitPart(sc.notes.filter(n => !n.pooled && n.t >= at - 0.04 && n.t < end - 0.04), tempoOf(sc, bar), at);
+    if (!fit) return null;
+    const x = { ...sc, tempos: sc.tempos.map(c => c.bar === bar ? { ...c, bpm: fit.bpm } : c) };
+    return { ...startTempoAt(x, bar, fit.at), v: fit.v };
   }
   step(from, to) {
     if (!from.length) return;
     to.push(JSON.stringify(this.score));
     this.score = JSON.parse(from.pop());
     this.layer.score = this.score;
-    this.sel.clear(); this.meterToSong(); this.save(); this.draw(); this.meterPanel?.draw();
+    this.sel.clear(); this.timingToSong(); this.save(); this.draw(); this.meterPanel?.draw();
   }
 
   /** The panel's Play button: the song and transcription together when
@@ -294,7 +325,7 @@ export class DrumPanel {
     $('dPool').onchange = e => { const on = e.target.checked; this.edit(() => ds.setPooled(this.score, on)); };
     $('dFollow').onchange = e => { this.follow = e.target.checked; };
     $('dEditBtn').onclick = () => { this.editing = !this.editing; this.render(); };
-    $('dMidi').onclick = () => { if (this.scan) ds.retempo(this.score, this.app.transport.bpm); saveBlob(ds.toMidi(this.score, `${s.title} - drums`), fileName(`${s.title} - drums.mid`)); };
+    $('dMidi').onclick = () => { saveBlob(ds.toMidi(this.timing, `${s.title} - drums`), fileName(`${s.title} - drums.mid`)); };
     $('dRedo').onclick = () => this.confirm($('dRedo'), 'Tap again: replaces the whole transcription, edits included', () => this.transcribe(false));
     const rl = $('dRedoLoop'); if (rl) rl.onclick = () => this.confirm(rl, 'Tap again: replaces the notes in the loop', () => this.transcribe(true));
     $('dDel').onclick = () => this.confirm($('dDel'), 'Tap again to delete it', async () => {
@@ -308,7 +339,8 @@ export class DrumPanel {
       if (this.metersOpen) this.meterPanel.draw();
     };
     this.meterPanel = new MeterPanel($('dMeters'), {
-      get: () => this.score, set: m => this.setMeters(m), bar: () => this.page, one: () => this.one, where: 'This bar',
+      get: () => this.timing, set: m => this.setTiming(m), bar: () => this.page, one: () => this.one, where: 'This bar',
+      ...(!this.scan && { at: () => this.player.position(), fit: bar => this.fitTempo(bar) }),
       go: bar => this.showBeats(this.bars.start(bar))
     });
     if (this.editing) this.bindEditor();
@@ -385,9 +417,11 @@ export class DrumPanel {
       : from + 1 <= 0 ? (to >= 1 ? `Pickup, bars 1–${to}` : 'Pickup') : `Bars ${from + 1}–${to}`;
     // The meters of the bars on screen: "4/4", or "4/4, 7/8" if it changes here.
     const here = [...new Set(Array.from({ length: n }, (_, i) => nameOfMeter(bars.meterOf(from + i))))].join(', ');
-    const mb = this.box.querySelector('#dMeter'); mb.textContent = `Meter: ${here}`; mb.setAttribute('aria-label', `Meter: ${here}. Change it`);
+    // And their tempos, if you set tempo changes.
+    const fast = this.score.tempos ? [...new Set(Array.from({ length: n }, (_, i) => Math.round(tempoOf(this.score, from + i))))].join(', ') + ' BPM' : '';
+    const mb = this.box.querySelector('#dMeter'); mb.textContent = fast ? `${here} · ${fast}` : `Meter, tempo: ${here}`; mb.setAttribute('aria-label', `Meter: ${here}${fast && `, tempo: ${fast}`}. Change the meter or tempo`);
     this.box.querySelector('#dInfo').textContent =
-      `${this.score.notes.length} notes` + (this.scan ? '' : ` · snapped to ${this.score.map ? `the band's tempo (${[...new Set([this.score.map.low, this.score.map.high])].join('–')} BPM)` : `${this.score.bpm} BPM`}`) + (this.sel.size ? ` · ${this.sel.size} selected` : '');
+      `${this.score.notes.length} notes` + (this.scan ? '' : ` · snapped to ${this.score.map ? `the band's tempo (${[...new Set([this.score.map.low, this.score.map.high])].join('–')} BPM)` : this.score.tempos ? 'the tempos you set' : `${this.score.bpm} BPM`}`) + (this.sel.size ? ` · ${this.sel.size} selected` : '');
     // Ghost notes worked out from repeats rather than heard outright: say so, and let them be switched off.
     const spare = this.score.spare?.length || 0, pooled = spare || this.score.notes.filter(x => x.pooled).length;
     this.box.querySelector('#dPoolBox').hidden = !pooled;
@@ -426,7 +460,7 @@ export class DrumPanel {
   layout() {
     const c = this.box.querySelector('#dGrid');
     const w = c.clientWidth || 600, rows = this.rows();
-    const L = Math.min(110, Math.max(70, w * 0.18)), H = 24, top = this.bars.varied ? 38 : 26;      // (room for the meter beside the bar number)
+    const L = Math.min(110, Math.max(70, w * 0.18)), H = 24, top = this.bars.varied || this.score.tempos ? 38 : 26;      // (room for the meter and tempo beside the bar number)
     const [b0, b1] = this.pageBeats;
     const bw = (w - L - 4) / (b1 - b0);
     const cells = []; for (let b = this.bars.barAt(b0); this.bars.start(b) < b1; b++) cells.push(...this.bars.cells(b));
@@ -462,8 +496,8 @@ export class DrumPanel {
       x.fillStyle = f === 4 ? mute : red; x.textAlign = 'center';
       x.fillText(String(ds.FEELS[f] && { 4: '16', 3: '3', 6: '6', 8: '32', 5: '5', 7: '7' }[f]), X + bw * len / 2, top - 11);
       if (bar) {
-        const m = nameOfMeter(bars.meterOf(nr)), sig = bars.varied && m !== shown ? ` (${m})` : ''; shown = m;
-        x.textAlign = 'left'; x.fillStyle = ink; x.fillText(nr + this.one + sig, X + 4, 8);
+        const m = nameOfMeter(bars.meterOf(nr)), sig = bars.varied && m !== shown ? ` (${m})` : '', at = this.score.tempos?.find(c => c.bar === nr); shown = m;
+        x.textAlign = 'left'; x.fillStyle = ink; x.fillText(nr + this.one + sig + (at ? ` ♩=${Math.round(at.bpm)}` : ''), X + 4, 8);
       }
     }
     // Notes.
@@ -764,7 +798,7 @@ export class DrumPanel {
       if (keep) hits = hits.filter(h => h.t >= keep[0] - 0.02 && h.t < keep[1] - 0.02);
       // Did the band drift? Then follow it beat by beat (unless you asked for a fixed tempo).
       const kit = hits.filter(h => !INSTRUMENTS[h.s]?.perc), duration = shift + channels[0].length / RATE;
-      if (!loopOnly && !s.fixedTempo) {
+      if (!loopOnly && !s.fixedTempo && !s.tempos) {      // (nor if you've set the tempo changes yourself)
         const one = s.oneSet || !guessed ? s.offset || 0 : null;
         // Now that we know the hits: was the tempo counted at half (or 2/3) speed? Only ask about a tempo the app found itself,
         // and not if you've already halved or doubled it: then you know better.
@@ -779,10 +813,10 @@ export class DrumPanel {
           this.useTempo();
         }
       }
-      const grid = { bpm: s.bpm, offset: s.offset || 0, meter: s.meter || [4, 4], meters: s.meters, map: s.tempoMap };
+      const grid = { bpm: s.bpm, offset: s.offset || 0, meter: s.meter || [4, 4], meters: s.meters, tempos: s.tempos, map: s.tempoMap };
       // Faint ghost notes that only show up when repeated bars are compared.
       if (!loopOnly && result.snare) {
-        hits = [...hits, ...findGhosts(result.snare, 1, [0], 100, kit, new Grid(grid), duration, barsOf(s))].sort((a, b) => a.t - b.t);
+        hits = [...hits, ...findGhosts(result.snare, 1, [0], 100, kit, gridFor(grid), duration, barsOf(s))].sort((a, b) => a.t - b.t);
       }
       const fresh = ds.fromHits(hits, grid);
       if (keep && this.score) {

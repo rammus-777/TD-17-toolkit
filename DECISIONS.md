@@ -130,6 +130,44 @@ thin. The tumba is as recorded.
 
 The transcriber doesn't listen for any of the new sounds. They're for playing and for editing by hand.
 
+## January 2027: Tempo changes set by hand
+
+A song or scanned chart can now jump to another tempo at any bar: "150 BPM from bar 33 on", or for a few
+bars only. It's in the same form as the meter changes, and you set the changes yourself.
+
+**Why not automatically?** "Follow the band" copes with a band that drifts, because there each beat is nearly
+as long as the one before. It looks for tempos within about 15% of ONE tempo for the whole song, and a beat that's suddenly
+much shorter counts against it. That's what keeps it from being fooled by fills and triplets, and it's also why it
+can't follow a jump from 120 to 150. Set by hand, a jump is exact. A later version could suggest changes and fill
+in the same list.
+
+**A change belongs to a bar number,** like a meter change, and for the same reasons.
+
+**When a change starts can be corrected.** Bar 33 should start where the first tempo says, but bands take a breath before a new
+section, and a tempo that's 0.1 BPM off adds up. So a change can be moved to the playhead or in steps of 10 ms,
+and the beat just before it is stretched to fill the difference. "Fit it to the drum hits" does this for
+you: it tries every tempo within 2% of yours and picks the one where the hits sit most neatly on the 16ths.
+
+**Notes stay where they were heard.** Everything before the change stays exactly as it was, your edits included. After it,
+the notes are snapped again on the new beats. A part that came from a scanned chart is the other way around:
+its beats are printed, so those stay and the notes move in time.
+
+**You set it, or the app follows the band, not both.** Setting a tempo change switches "Follow the band" off for that song.
+
+**The clock now knows a song's tempos in advance.** Notes are scheduled a moment before they sound. A clock that only
+finds out about a jump when it happens would place the first notes after it at the old tempo. The same
+method replaces the constant small corrections that "Follow the band" used.
+
+**In a scanned chart, the tempo in the bottom bar scales the whole chart.** 10% slower at the start is 10% slower everywhere. The changes stay with
+their printed bars if you change the repeats.
+
+**How it was tested.** On made-up drum parts with human-like timing that jump at bar 33 (120 to 132, 150 and 180, 200 to 100, 90 to 135, two of them with
+a pause or an early start): with one tempo 59 to 66% of the notes were written in the right place, and with the change set and
+fitted 99 to 100%, also when the tempo was first tapped 1.2% wrong and started 20 ms late. In the browser every click landed on a
+beat of the recording, across the jump, in loops over it, at 80% speed and after a count-in. Ten transcribed songs without changes come out exactly as before.
+
+**Not tested:** a real recording with a sudden tempo change, by ear, on a phone, in Firefox, or the MIDI file in Ableton.
+
 ## January 2027: Meter changes within a song
 
 A song can now change meter at any bar: "7/8 from bar 12 on", or for a few bars only.

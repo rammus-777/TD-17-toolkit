@@ -24,7 +24,7 @@ export class ScoreLayer {
     const kit = store.settings.kit || 'metal';
     for (let i = lo; i < notes.length && notes[i].b < to - 1e-9; i++) {
       const n = notes[i];
-      const ring = n.ring != null ? n.ring * 60 / tr.bpm : undefined;   // a choke, in seconds at the current speed
+      const ring = n.ring != null ? tr.timeAt(n.b + n.ring) - tr.timeAt(n.b) : undefined;   // a choke, in seconds at the current speed
       if (n.b < this.from - 1e-6) continue;
       const voice = voiceFor(n.s, kit), v = n.v ?? 0.75, t = tr.timeAt(n.b);
       // A flam's (or drag's) soft grace notes come just ahead of the main stroke. They're

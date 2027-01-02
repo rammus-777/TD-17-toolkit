@@ -24,6 +24,7 @@
    ===================================================================== */
 
 import { Grid, mapFor } from '../../core/tempomap.js';
+import { barsOf, gridFor } from '../../core/meters.js';
 
 const DRUMS = { kick: 0, snare: 1, rimshot: 1 };
 const STEP = 24;                    // places per beat to compare on: both 16ths (6) and triplets (8) fall exactly on one
@@ -37,17 +38,18 @@ export const GOOD = 0.5;
  * Lay a chart over a recording.
  *   charts    [{ notes, ... }]: the ways to play it, the preferred one first. notes: [{ s, b }], b in beats from the chart's first bar
  *   hits      [{ t, s }] heard in the recording, t in seconds
- *   song      { bpm, offset, tempoMap, fixedTempo }
+ *   song      { bpm, offset, tempoMap, tempos, meter, meters }
  *   duration  of the recording in seconds
  *   barLen    beats in the chart's first bar
  * Returns null if there's too little to compare, or
- *   { which, speed, score, heard, at, bar, bpm, offset, map, scores }
+ *   { which, speed, score, heard, at, bar, bpm, offset, map, scores, off }
  *     which   index of the chart that fits best;  scores: the best score of each
  *     heard   share of the chart's kicks and snares that are in the recording (a recording can fade out before the chart
  *             ends: bars after that don't count against it)
  *     at      when the chart's first bar starts, in seconds
  *     bar     which bar of the song that is (from 0)
  *     bpm, offset, map: how the song should count its beats for this to fit
+ *     off     (a song with tempo changes only) how many beats the chart's bar lines are after the song's
  */
 export function lineUp(charts, hits, song, duration, barLen = 4) {
   const all = [...hits].sort((a, b) => a.t - b.t);        // (following the band needs the cymbals too)
@@ -55,10 +57,11 @@ export function lineUp(charts, hits, song, duration, barLen = 4) {
   if (hits.length < 16 || !song.bpm) return null;
   let best = null, drifts = null; const scores = charts.map(() => 0);
   // First as the song counts now. If nothing fits and it's counted at one fixed tempo, perhaps the band drifts: then follow it.
-  for (const follow of song.tempoMap ? [true] : [false, true]) for (const speed of SPEEDS) {
+  // With tempo changes you set yourself, the song's beats and bars are taken as they are.
+  for (const follow of song.tempoMap ? [true] : song.tempos ? [false] : [false, true]) for (const speed of song.tempos ? [1] : SPEEDS) {
     if (follow && !song.tempoMap && (best?.score >= GOOD || !(drifts ??= !!mapFor(all, { bpm: song.bpm, offset: song.offset || 0, meter: [4, 4] }, duration)))) break;      // (mapFor gives nothing for a song played to a click)
     const g = speedOf(song, speed, all, duration, follow); if (!g) continue;
-    const grid = new Grid(g), heard = hits.map(h => ({ d: DRUMS[h.s], b: grid.beatAt(h.t) }));
+    const grid = song.tempos ? gridFor(song) : new Grid(g), heard = hits.map(h => ({ d: DRUMS[h.s], b: grid.beatAt(h.t) }));
     charts.forEach((c, which) => {
       const notes = onePerPlace(c.notes), fit = notes.length >= 16 && slide(notes, heard, grid.beatAt(duration), g.bpm);
       if (!fit) return;
@@ -67,6 +70,12 @@ export function lineUp(charts, hits, song, duration, barLen = 4) {
     });
   }
   if (!best) return null;
+  if (song.tempos) {
+    // Those changes hang on the song's bar numbers, so nothing is renumbered: the chart starts at the nearest bar line.
+    const bars = barsOf(song), line = bars.nearestLine(best.from);
+    return { which: best.which, speed: 1, score: best.score, heard: best.heard, scores, at: best.grid.secAt(best.from), bar: bars.barAt(line), bpm: song.bpm,
+      offset: song.offset || 0, map: null, off: best.from - line };
+  }
   // Renumber the song's beats so the chart's bar lines are the song's bar lines. Bar 1 is the
   // first whole bar in the recording. (A quarter beat of slack: a song can start right on beat 1.)
   const { from, grid, g } = best, at = grid.secAt(from), bar = Math.floor((from - grid.beatAt(0) + 0.25) / barLen), move = bar * barLen - from;
