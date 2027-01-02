@@ -36,8 +36,8 @@ triplets, just because people don't play like machines. See "Why fast songs need
 
 **No notes where there are no drums.** One song ends with 90 seconds without drums, and got 270 notes
 there: a split drums stem still holds a whisper of the other instruments. Hits more than 35 dB under the song's
-middle hit are now left out (`audible` in `transcribe-core.js`). That drops 2 of the 8,470 hits found on the
-hand-annotated recordings.
+middle hit are now left out if the hits around them are just as faint (`audible` in `transcribe-core.js`). Without
+that second condition, soft ghost notes and hi-hats on the funk song were lost.
 
 **PDFs open in the Scanner.** They're turned into pictures in the browser with Mozilla's PDF.js, then
 read like photos. It's 2.3 MB, so it's only downloaded when you first choose a PDF.
