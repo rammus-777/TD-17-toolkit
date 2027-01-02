@@ -18,7 +18,7 @@
    ===================================================================== */
 
 // BEGIN FILES (written by tools/update_sw.py, don't edit by hand)
-const VERSION = '92f0e7cd4b73';
+const VERSION = 'be7b41060977';
 const FILES = [
   "./",
   "index.html",
@@ -139,11 +139,13 @@ self.addEventListener('install', e => {
 // The Acoustic kit isn't in FILES (it's only fetched when you choose it), so
 // its stored copy moves along. Otherwise an update would take it away, and you'd
 // only notice once you were offline.
+// 'toolkit-models' stays too: it holds the 181 MB stem splitter (separate.worker.js), which
+// doesn't change with the app. Deleting it meant downloading it again after every update.
 self.addEventListener('activate', e => {
   e.waitUntil((async () => {
     const now = await caches.open(CACHE);
     for (const key of await caches.keys()) {
-      if (!key.startsWith('toolkit-') || key === CACHE) continue;
+      if (!key.startsWith('toolkit-') || key === 'toolkit-models' || key === CACHE) continue;
       const old = await caches.open(key);
       for (const req of await old.keys()) {
         if (req.url.includes('/sounds/acoustic/') && !await now.match(req)) await now.put(req, await old.match(req));

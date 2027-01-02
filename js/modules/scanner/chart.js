@@ -137,12 +137,38 @@ export function marksOf(bars, said = {}) {
 }
 
 /**
- * Cymbals written on or above the line over the staff are usually crashes. But if the chart already has a
- * crash there, a second symbol that runs through whole bars in steady notes is more likely the ride.
+ * What the cymbals written on or above the line over the staff mean, where the usual meaning (a crash) can't be right.
+ * Two clues, both about how a symbol is USED, because nobody plays a crash in steady 8ths for half a song:
+ *
+ *  1. Something must keep time. Usually that's an x right above the staff (the hi-hat) or a little lower (the
+ *     ride). If hardly any bar has one, the chart puts its hi-hat higher up: then the lowest symbol up there that
+ *     runs steadily through bars is the hi-hat, and the next steady one is the ride. (A 2010 chart of a metal
+ *     song did this. All its grooves were played on a crash.)
+ *  2. Otherwise, if the chart already has a crash up there, a second symbol that runs through whole bars in
+ *     steady notes is more likely the ride.
+ *
+ * It's a guess: "What each symbol means" shows it, and it can be changed there.
  */
 export function guessLegend(bars) {
-  const most = {}, all = {};
-  for (const b of bars) if (!b.same) { const n = {}; for (const x of b.notes) for (const h of x.heads) if (h.type === 'x' && h.pos >= 10) { const k = keyOf(h); n[k] = (n[k] || 0) + 1; } for (const k in n) (all[k] ||= []).push(n[k]); }
+  const STEADY = 4;                                   // this many in one bar is keeping time, not an accent
+  const most = {}, all = {}, steady = {}; let usualTime = 0, played = 0;
+  for (const b of bars) if (!b.same) {
+    const n = {}; let low = 0; played++;
+    for (const x of b.notes) for (const h of x.heads) {
+      if (h.type === 'x' && h.pos >= 10) { const k = keyOf(h); n[k] = (n[k] || 0) + 1; }
+      else if (h.pos >= 7 && h.type !== 'black' && h.type !== 'open' && h.type !== 'circlex') low++;
+    }
+    for (const k in n) { (all[k] ||= []).push(n[k]); if (n[k] >= STEADY) steady[k] = (steady[k] || 0) + 1; }
+    if (low >= STEADY) usualTime++;
+  }
+  // 1. At least a quarter of the bars run on a symbol up there, and that's many more than run on a usual one.
+  const timers = Object.keys(steady).filter(k => steady[k] >= Math.max(3, 0.1 * played)).sort((a, b) => parseInt(a) - parseInt(b));
+  const up = timers.reduce((t, k) => t + steady[k], 0);
+  if (timers.length && up >= 0.25 * played && usualTime < 0.2 * up) {
+    const out = { [timers[0]]: 'hihat' }; if (timers[1]) out[timers[1]] = 'ride';
+    return out;
+  }
+  // 2.
   for (const k in all) most[k] = all[k].sort((a, b) => a - b)[all[k].length >> 1];
   const few = Object.keys(most).some(k => most[k] <= 2), out = {};
   for (const k in most) if (few && most[k] >= 6) out[k] = 'ride';

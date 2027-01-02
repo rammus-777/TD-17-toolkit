@@ -26,7 +26,7 @@
    ===================================================================== */
 
 import * as ort from '../../../vendor/ort/ort.min.mjs';
-import { features, blend, decode, audible, merge, settlePairs, DRUMS, DRUM_SETS, DRUM_SETS_PERC, TRUST, latinPlan, N_BANDS, RATE } from './transcribe-core.js';
+import { features, blend, decode, audible, oneCymbal, merge, settlePairs, DRUMS, DRUM_SETS, DRUM_SETS_PERC, TRUST, latinPlan, N_BANDS, RATE } from './transcribe-core.js';
 import { hatPictures, nameHats, LENGTH } from './secondlook.js';
 
 ort.env.wasm.wasmPaths = new URL('../../../vendor/ort/', import.meta.url).href;
@@ -113,7 +113,7 @@ self.onmessage = async e => {
       const cols = ['snare', 'rimshot', 'sideStick'].map(x => DRUMS.indexOf(x));
       snare = new Float32Array(frames);
       for (let f = 0; f < frames; f++) for (const c of cols) snare[f] = Math.max(snare[f], heard[f * DRUMS.length + c]);
-      hits = audible(collect(heard, out[drums].hardness, DRUMS, latin.length ? DRUM_SETS_PERC : DRUM_SETS, TRUST));
+      hits = oneCymbal(audible(collect(heard, out[drums].hardness, DRUMS, latin.length ? DRUM_SETS_PERC : DRUM_SETS, TRUST)));
       await lookAtHats(hits, spec, frames);
     }
     if (plan) {

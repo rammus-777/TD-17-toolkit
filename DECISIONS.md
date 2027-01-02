@@ -3,6 +3,40 @@
 Plain-language reasons behind the Toolkit's design, newest first.
 When something changes, add an entry rather than editing an old one.
 
+## January 2027: Lessons from a fast rock song with a chart
+
+Ram's test: a five-minute metal song at 125 BPM with double bass, and a 156-bar drum chart of it by someone else. The chart
+is a PDF with the music as text, so its note heads could be compared one by one with what the Scanner read.
+
+**A crash and a hi-hat at the same moment are written as one cymbal.** This song's loose, washy hi-hat was written as both at once
+97 times, often with a snare too: that takes three hands. In the 23 hand-annotated songs of MDB Drums
+(https://github.com/CarlSouthall/MDBDrums) none of 151 crashes comes with a hi-hat. In the Groove MIDI Dataset
+(https://magenta.tensorflow.org/datasets/groove), 98 of 5,877 do. So the likelier of the two is kept (`oneCymbal` in `transcribe-core.js`).
+
+**The Scanner looks at how a cymbal symbol is used, not only where it's written.** This chart has its hi-hat on the line where
+most books put a crash, so every groove was played on crashes. Nobody does that in steady 8ths for a whole song. If hardly any
+bar keeps time on the usual lines, the lowest symbol that runs steadily above them is now taken for the hi-hat, the next for the ride. A few
+of this chart's hi-hat symbols are really crashes (one on beat 3, by itself); one symbol still has one meaning per chart.
+
+**The Scanner can read a snare and a tom hit together.** It had missed the floor tom in all 24 of those chords: the invented music it learned
+from never had one, so it took a head right under the snare for a smudge. `engrave.py` now draws them, and quick 32nd triplets too.
+We trained 25 minutes further and mixed 70% of the result with 30% of the old version, because the new one alone did a bit worse
+on classic fonts. When a bar doesn't add up, leaving out a clearly visible note now costs more, so an overlooked "3" no longer
+loses a note of the triplet. This chart went from 25 missed note heads of 2,788 to none (it's the chart we improved on, so a new one will do worse).
+Of the funk book's 142 bars, 135 have every note right (136 before), and 126 every accent as well (128 before).
+
+**An app update no longer throws away the stem splitter.** The service worker deleted every older store, including the one with the 181 MB
+splitter model, so the first split after each update downloaded it again.
+
+**Looked at and left alone: beat 1.** The tempo detector puts the beats where it's loudest. Here that was the snare, so the bar lines came
+half a beat off. Counting kicks and crashes can spot this, but on 275 performances from the Groove MIDI Dataset the rule would also
+have moved about 7% of the songs that were right. Lining up a chart already fixes it, and so does "Beat 1 is here".
+
+**A chart isn't the truth.** In four bars it has double bass where the recording has no low sound at all, and in the main groove it leaves out a
+kick that's in every bar. We checked both against the lowest frequencies of the untouched recording.
+
+**Not tested:** Firefox, a real phone, by ear.
+
 ## January 2027: Adding a song from the Scanner
 
 **"Use it in a song" can make the song.** Before, a scan could only go to a song that was already in the library, so
