@@ -37,7 +37,7 @@ function fresh() {
       hiddenKits: [] // kits you've taken out of the kit menus (Sounds screen)
     },
     sessions: [],   // { id, at (ms timestamp), item, name, bpm, unit, rating, minutes, note }
-    custom: { techniques: [], kits: [] }, // things you create: techniques, drum kits (kits.js)
+    custom: { techniques: [], kits: [] }, // things you create: techniques and exercises (marked kind: 'exercise'), drum kits (kits.js)
     songs: [],      // your song library (details only; audio lives in media.js)
     scans: [],      // scanned charts (details only; photos and notes live in media.js)
     ui: {}

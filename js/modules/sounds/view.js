@@ -68,7 +68,7 @@ function listScreen() {
     <h1>Sounds</h1>
     <section>
       <h2>Kits</h2>
-      <p class="hint">Checked kits show up in the kit menus: Sound settings at the bottom, and next to Play in Techniques. Song transcriptions play with the kit in use too.</p>
+      <p class="hint">Checked kits show up in the kit menus: Sound settings at the bottom, and next to Play in Techniques/Exercises. Song transcriptions play with the kit in use too.</p>
       <ul class="kitlist" id="kList"></ul>
     </section>
     <section class="card">

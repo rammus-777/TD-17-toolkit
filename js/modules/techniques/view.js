@@ -1,8 +1,9 @@
 /* =====================================================================
-   techniques/view.js — the Techniques screen
+   techniques/view.js — the Techniques/Exercises screen
    ---------------------------------------------------------------------
-   Left: suggested techniques and your own, plus "New technique".
-   Right: the technique, its variants (tabs), notation, playback, the
+   Left: the list, in two groups. Techniques (suggested ones, then your
+   own) and Exercises (your own), with a "+ New" button for each.
+   Right: the technique or exercise, its variants (tabs), notation, playback, the
    speed ladder, sources and "find more" links, and the practice log.
 
    SPEED LADDER
@@ -11,10 +12,16 @@
    Clean or Effortless. Tapping a rung sets the tempo there, so the usual
    routine is: tap the next rung, play, log how it went.
 
-   YOUR OWN TECHNIQUES
-   "New technique" opens an editor: name, notes, sources, and variants
-   written by tapping cells in a drum grid. They're saved with the rest
-   of your data (and included in backups).
+   YOUR OWN TECHNIQUES AND EXERCISES
+   "New technique" and "New exercise" open the same editor: name, notes,
+   sources, and variants written by tapping cells in a drum grid. They're
+   saved with the rest of your data (and included in backups).
+
+   A technique and an exercise are the same kind of object; the only
+   difference is a label on it, kind: 'exercise'. So they share one saved
+   list (custom.techniques), and everything that reads that list (the
+   practice log, the song finder, backups) works for both. No label means
+   technique, which is what everything saved before exercises existed is.
    ===================================================================== */
 
 import { TECHNIQUES, rungs } from './data.js';
@@ -32,6 +39,15 @@ let diagram = null, poseShown = '';   // foot diagram (see feet.js)
 const PREVIEW_BPM = 36;              // how fast the diagram moves while stopped
 const kitOf = () => store.settings.kit || 'metal';   // one kit for the whole app
 
+// The words each kind uses on screen. `eg` is the example in an empty name box.
+const KINDS = {
+  technique: { one: 'technique', title: 'Technique', eg: 'e.g. Linear fills' },
+  exercise: { one: 'exercise', title: 'Exercise', eg: 'e.g. Ghost note warm-up' }
+};
+const kindOf = t => t.kind === 'exercise' ? 'exercise' : 'technique';
+// A to Z, ignoring capitals, and counting numbers as numbers ("Exercise 2" before "Exercise 10").
+const byName = (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
+
 const all = () => [...TECHNIQUES, ...store.data.custom.techniques];
 const itemKey = () => `technique:${cur.id}:${variant.id}`;
 const searchUrl = (site, q) => site === 'yt'
@@ -39,18 +55,20 @@ const searchUrl = (site, q) => site === 'yt'
   : `https://duckduckgo.com/?q=${encodeURIComponent(q)}`;
 
 export default {
-  id: 'techniques', title: 'Techniques',
+  id: 'techniques', title: 'Techniques/Exercises',
   mount(root, a, rest = []) {
     el = root; app = a;
     player = makePlayer(app, { onState: syncPlay });
     el.innerHTML = `
       <div class="split">
-        <aside class="picker"><nav id="tList" aria-label="Techniques"></nav>
-          <button id="tNew" class="newbtn">+ New technique</button></aside>
+        <aside class="picker adds"><nav id="tList" aria-label="Techniques and exercises"></nav>
+          <button id="tNew" class="newbtn">+ New technique</button>
+          <button id="eNew" class="newbtn">+ New exercise</button></aside>
         <article class="detail" id="tDetail"></article>
       </div>`;
     el.querySelector('#tList').onclick = e => { const b = e.target.closest('button[data-id]'); if (b) open(b.dataset.id); };
-    el.querySelector('#tNew').onclick = () => editor(null);
+    el.querySelector('#tNew').onclick = () => editor(null, 'technique');
+    el.querySelector('#eNew').onclick = () => editor(null, 'exercise');
     open(rest[0] || store.ui('technique') || 'blast-beats', rest[1]);
     window.addEventListener('kitchange', onKit);
     loop();
@@ -61,10 +79,19 @@ export default {
 };
 
 function drawList() {
-  const mine = store.data.custom.techniques;
+  // filter() makes a new list, so sorting it leaves the saved order alone.
+  const mine = kind => store.data.custom.techniques.filter(t => kindOf(t) === kind).sort(byName);
   const btn = t => `<button data-id="${esc(t.id)}" aria-current="${cur && t.id === cur.id}">${esc(t.name)}</button>`;
-  el.querySelector('#tList').innerHTML = `<h3>Suggested</h3>${TECHNIQUES.map(btn).join('')}` +
-    `<h3>Yours</h3>${mine.length ? mine.map(btn).join('') : '<p class="hint">None yet.</p>'}`;
+  const rows = list => list.length ? list.map(btn).join('') : '<p class="hint">None yet.</p>';
+  // Exercises has no "Suggested" part, because the Toolkit doesn't come with any.
+  el.querySelector('#tList').innerHTML =
+    `<h3>Techniques</h3><h4>Suggested</h4>${TECHNIQUES.map(btn).join('')}<h4>Yours</h4>${rows(mine('technique'))}` +
+    `<h3>Exercises</h3><h4>Yours</h4>${rows(mine('exercise'))}`;
+  // On a phone the list scrolls in its own box: bring the open item into sight (e.g. an exercise you've just
+  // saved). Moving the box's own scrollTop, not scrollIntoView(), because that would scroll the page too.
+  const box = el.querySelector('#tList'), here = box.querySelector('[aria-current=true]');
+  if (here && (here.offsetTop < box.scrollTop || here.offsetTop + here.offsetHeight > box.scrollTop + box.clientHeight))
+    box.scrollTop = here.offsetTop - box.clientHeight / 2;
 }
 
 function open(id, variantId) {
@@ -73,11 +100,11 @@ function open(id, variantId) {
   store.ui('technique', cur.id);
   variant = cur.variants.find(v => v.id === (variantId || store.ui('techVariant:' + cur.id))) || cur.variants[0];
   drawList();
-  const custom = !TECHNIQUES.includes(cur);
+  const custom = !TECHNIQUES.includes(cur), word = KINDS[kindOf(cur)].one;
   const srcs = [...(cur.sources || []), ...(variant.sources || [])].filter((x, n, all) => all.findIndex(y => y.url === x.url) === n);
   el.querySelector('#tDetail').innerHTML = `
     <header class="dhead">
-      <div><p class="kicker">${custom ? 'Your technique' : 'Suggested technique'}</p><h1>${esc(cur.name)}</h1></div>
+      <div><p class="kicker">${custom ? `Your ${word}` : 'Suggested technique'}</p><h1>${esc(cur.name)}</h1></div>
       <p class="best" id="tBest"></p>
     </header>
     <p class="about">${esc(cur.about || '')}</p>
@@ -111,7 +138,7 @@ function open(id, variantId) {
         <a class="btnlink" target="_blank" rel="noopener" href="${searchUrl('web', variant.name + ' drums how to')}">Search the web</a>
       </div>
     </section>
-    ${custom ? `<div class="trow"><button id="tEdit">Edit technique</button><button id="tDel" class="danger">Delete technique</button></div>` : ''}`;
+    ${custom ? `<div class="trow"><button id="tEdit">Edit ${word}</button><button id="tDel" class="danger">Delete ${word}</button></div>` : ''}`;
   const q = id => el.querySelector('#' + id);
   el.querySelector('.tabs').onclick = e => { const b = e.target.closest('button[data-v]'); if (b) { store.ui('techVariant:' + cur.id, b.dataset.v); open(cur.id, b.dataset.v); } };
   q('tPlay').onclick = () => player.playing ? player.stop() : player.play(parsed, variant.meter);
@@ -218,15 +245,16 @@ function drawFoot(w) {
   if (mode.textContent !== text) mode.textContent = text;
 }
 
-/* ---------------- editor for your own techniques ---------------- */
+/* ---------------- editor for your own techniques and exercises ---------------- */
 const METERS = ['4/4', '3/4', '2/4', '6/8', '12/8', '5/4', '7/8'];
 const GRIDS = [['8', '8th notes'], ['16', '16th notes'], ['16t', '16th triplets'], ['32', '32nd notes']];
 const CYCLE = { '.': 'x', x: 'X', X: 'g', g: '.' };
 
-function editor(t) {
+// t: the one to edit, or null for a new one of this kind.
+function editor(t, kind = kindOf(t)) {
   player.stop(); ro?.disconnect(); noteEls = [];
   const draft = t ? JSON.parse(JSON.stringify(t)) : {
-    id: 'my-' + Date.now().toString(36), name: '', about: '', tips: [], sources: [],
+    id: 'my-' + Date.now().toString(36), kind, name: '', about: '', tips: [], sources: [],
     variants: [blankVariant('Basic')]
   };
   let vi = 0;
@@ -234,11 +262,13 @@ function editor(t) {
   const render = () => {
     const v = draft.variants[vi];
     const steps = stepsPerBar(v.meter, v.grid) * (v.bars || 1);
+    const words = KINDS[kindOf(draft)];
     const used = LANE_ORDER.filter(k => v.lanes[k] !== undefined);
     box.innerHTML = `
-      <h1>${t ? 'Edit technique' : 'New technique'}</h1>
+      <h1>${t ? 'Edit' : 'New'} ${words.one}</h1>
       <div class="form">
-        <label>Name <input id="eName" type="text" value="${esc(draft.name)}" placeholder="e.g. Linear fills"></label>
+        <label>Type <select id="eKind">${Object.keys(KINDS).map(k => `<option value="${k}" ${k === kindOf(draft) ? 'selected' : ''}>${KINDS[k].title}</option>`).join('')}</select></label>
+        <label>Name <input id="eName" type="text" value="${esc(draft.name)}" placeholder="${words.eg}"></label>
         <label>What it is <textarea id="eAbout" rows="2">${esc(draft.about)}</textarea></label>
         <label>Sources, one per line as "label | link" <textarea id="eSrc" rows="2" placeholder="Drumeo lesson | https://...">${esc((draft.sources || []).map(s => `${s.label} | ${s.url}`).join('\n'))}</textarea></label>
       </div>
@@ -269,7 +299,7 @@ function editor(t) {
         </div>
       </div>
       <p class="saved" id="eMsg" role="status"></p>
-      <div class="trow"><button id="eSave" class="primary">Save technique</button><button id="eCancel">Cancel</button></div>`;
+      <div class="trow"><button id="eSave" class="primary">Save ${words.one}</button><button id="eCancel">Cancel</button></div>`;
     const q = s => box.querySelector(s);
     const keepText = () => {
       draft.name = q('#eName').value.trim(); draft.about = q('#eAbout').value.trim();
@@ -278,6 +308,8 @@ function editor(t) {
       v.ladder = [+q('#vL0').value || 60, +q('#vL1').value || 200, Math.max(1, +q('#vL2').value || 10)];
     };
     const resize = () => { const n = stepsPerBar(v.meter, v.grid) * (v.bars || 1); for (const k in v.lanes) v.lanes[k] = (v.lanes[k] + '.'.repeat(n)).slice(0, n); };
+    // Changing the type moves it to the other group. Its id stays the same, so its logged sessions stay with it.
+    q('#eKind').onchange = e => { keepText(); draft.kind = e.target.value; render(); };
     q('.tabs').onclick = e => { const b = e.target.closest('button[data-i]'); if (b) { keepText(); vi = +b.dataset.i; render(); } };
     q('#eAddV').onclick = () => { keepText(); draft.variants.push(blankVariant('Variant ' + (draft.variants.length + 1))); vi = draft.variants.length - 1; render(); };
     if (q('#eDelV')) q('#eDelV').onclick = () => { draft.variants.splice(vi, 1); vi = 0; render(); };
@@ -291,7 +323,7 @@ function editor(t) {
     q('#eCancel').onclick = () => open(t ? t.id : cur.id);
     q('#eSave').onclick = () => {
       keepText();
-      if (!draft.name) { q('#eMsg').textContent = 'Give the technique a name.'; return; }
+      if (!draft.name) { q('#eMsg').textContent = `Give the ${words.one} a name.`; return; }
       if (draft.variants.some(x => !Object.values(x.lanes).some(l => /[xXg]/.test(l)))) { q('#eMsg').textContent = 'Every variant needs at least one note.'; return; }
       draft.variants.forEach((x, i) => { x.id = x.id || 'v' + i; });
       const list = store.data.custom.techniques, i = list.findIndex(x => x.id === draft.id);

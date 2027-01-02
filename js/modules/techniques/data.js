@@ -4,7 +4,8 @@
    Each technique has variants; each variant is a kit groove (see
    core/kit.js) with its own speed ladder. Your own techniques are stored
    separately (store.data.custom.techniques) in the same shape, so the
-   screen treats both the same way.
+   screen treats both the same way. Your exercises are in that list too,
+   marked kind: 'exercise'.
 
    SOURCES (checked December 2026)
    - Wikipedia, "Blast beat": the four main variants (traditional, bomb,
