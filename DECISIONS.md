@@ -3,6 +3,24 @@
 Plain-language reasons behind the Toolkit's design, newest first.
 When something changes, add an entry rather than editing an old one.
 
+## January 2027: A drum kit and congas in the same song
+
+One song on the album we test with has both. The drum model had never heard a
+conga and wrote it as a snare, and "No drum kit" is no help there.
+
+**A second version of the drum model** was trained a little further on drums with
+percussion on top, where the right answer is only the kit. In test clips it
+writes 60% fewer snare hits that nobody played, and misses about 9% of the real
+ones it used to find. On the album's other songs, which seem to have no kit,
+false snares fell from 41 to 211 a minute to 3 to 139.
+
+**It's used only when percussion is ticked.** It's more cautious with soft notes: on
+a funk song it found 253 of 472 ghost notes, against 411 with the first version.
+Ordinary songs therefore keep the first version and don't change at all. The
+price is another 1.8 MB to download, only when it's needed.
+
+**Still tick "No drum kit" when there isn't one.** That removes every false snare.
+
 ## January 2027: The beat on live Latin recordings
 
 We tried "Follow the band" on eight mambo songs played without a click. We

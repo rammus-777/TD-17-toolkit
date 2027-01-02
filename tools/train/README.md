@@ -6,6 +6,7 @@ The app hears drums with small neural networks (in `models/`):
 |---|---|---|
 | `adtof-*.onnx` | 5 broad sounds | the ADTOF authors; converted by `tools/build_adtof_onnx.py` |
 | `drums-*.onnx` | 13 drums, and how hard each was hit | the scripts here |
+| `drums-perc-*.onnx` | the same 13 drums, in songs that also have percussion | the scripts here |
 | `latin-*.onnx` | 16 Latin percussion sounds (experimental) | the scripts here |
 
 You never need these scripts to use the app. They're kept so the models can be
@@ -34,7 +35,8 @@ and (for Latin) `VCSL` from GitHub into this folder first.
 4. `4_train_real.py`: adapt to real drums
 5. `5_evaluate.py`: the fair test
 6. `sfr.py`, `6_latin_data.py`, `7_train_latin.py`: the Latin percussion listener
-7. `export_onnx.py`: make the files for the browser
+7. `latin_mix.py`, `8_mix_data.py`, `9_train_mixed.py`: teach the drum model to ignore percussion
+8. `export_onnx.py`: make the files for the browser
 
 ## Results
 
@@ -114,3 +116,32 @@ chosen on four songs and then held up on three others (low bongo 0.20 to 0.47).
 
 A third round of training, on 560 clips put through the stem splitter, scored
 within about 0.01 of the current model, so it isn't used.
+
+## Drum kit and percussion together
+
+The drum model had never heard a conga, so it wrote congas, bongos and timbales down as
+snare hits. `drums-perc` is the same model trained for a few more minutes on drum
+recordings with percussion laid on top, where the right answer is the kit alone.
+
+Tested on 132 clips (TD-17 grooves it never trained on, percussion from a sound
+bank it never heard, and the other instruments of a real band), put through
+the app's stem splitter:
+
+| | Before | Now |
+|---|---|---|
+| Snare hits written that nobody played | 936 | 371 |
+| Real snare hits found, of 2,205 | 1,121 | 1,016 |
+| All kit hits written that were right | 0.63 | 0.78 |
+| All kit hits found | 0.41 | 0.40 |
+
+Many of the missed hits are ghost notes, or kits mixed very quietly.
+
+On a live mambo album, seven songs seem to have no drum kit, so any snare there is probably
+a mistake: 41 to 211 a minute before, 3 to 139 now. On the song that does have a kit,
+216 before and 194 now.
+
+On the 23 MDB songs (no percussion added, each tested with a model that hadn't trained on
+it) it scores about the same: right drum 0.87 both on clean drums, 0.76 before and 0.77
+now on whole songs, and 0.86 before and 0.87 now on 16 split stems. But on a funk
+song with a published chart it heard fewer ghost notes (253 of 472 against 411), so the
+app uses it only when percussion is ticked.
