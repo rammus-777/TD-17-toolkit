@@ -20,9 +20,10 @@ export const MOST_PAGES = 30;     // at once: each page is stored in the browser
 
 export const isPdf = f => f.type === 'application/pdf' || /\.pdf$/i.test(f.name);
 
-/** "2-4, 7" → [2, 3, 4, 7]. Empty = every page. Throws an explanation if it makes no sense. */
+/** "2-4, 7" → [2, 3, 4, 7]. Empty or "all" = every page: the box shows "all" as its
+    hint, so people type it. Throws an explanation if it makes no sense. */
 export function pageList(text, count) {
-  if (!text.trim()) {
+  if (/^\s*(all( pages)?)?\s*$/i.test(text)) {
     if (count > MOST_PAGES) throw new Error(`this PDF has ${count} pages. Type which ones you want, such as 12-15 (at most ${MOST_PAGES} at a time)`);
     return Array.from({ length: count }, (_, i) => i + 1);
   }
