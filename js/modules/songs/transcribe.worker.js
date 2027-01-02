@@ -8,8 +8,9 @@
           …-cnn.onnx runs on 10-second pieces (it only needs a few
           neighbouring slices), which keeps memory low on phones;
           …-rnn.onnx then reads the whole song at once.
-        ADTOF and the detailed drum model always run; the Latin
-        percussion model only when asked for.
+        ADTOF and a detailed drum model run unless the song has no kit;
+        the Latin percussion model only when asked for. The detailed
+        drum model comes in two versions, see KIT_MODEL below.
      3. blend() and decode(): combine what they say and turn it into hits.
 
    in:  { left, right, latin, kit }               the drums stem at 44.1 kHz;
@@ -29,6 +30,11 @@ import { features, blend, decode, merge, settlePairs, DRUMS, DRUM_SETS, TRUST, L
 ort.env.wasm.wasmPaths = new URL('../../../vendor/ort/', import.meta.url).href;
 ort.env.wasm.numThreads = 1;
 const MODELS = new URL('../../../models/', import.meta.url).href;
+/* Two versions of the detailed drum model. `drums` had never heard a conga, so it
+   writes them as snare hits. `drums-perc` was trained further to ignore percussion,
+   and makes less than half as many of those mistakes. But it's also more cautious about soft
+   snare notes, so songs without percussion keep the first one. */
+const KIT_MODEL = hasPercussion => hasPercussion ? 'drums-perc' : 'drums';
 const PIECE = 1000, OVERLAP = 8;     // frames per piece (10 s), and the context either side
 
 const post = m => self.postMessage(m);
@@ -71,7 +77,8 @@ self.onmessage = async e => {
     const { data: spec, frames } = features(mono, d => post({ type: 'progress', done: d * 0.15 }));
 
     // 2. The models, one after another, sharing the rest of the progress bar.
-    const names = [...(kit ? ['adtof', 'drums'] : []), ...(latin.length ? ['latin'] : [])], out = {};
+    const drums = KIT_MODEL(latin.length > 0);
+    const names = [...(kit ? ['adtof', drums] : []), ...(latin.length ? ['latin'] : [])], out = {};
     for (const [i, name] of names.entries()) {
       out[name] = await listen(name, spec, frames, d => post({ type: 'progress', done: 0.15 + 0.85 * (i + d) / names.length }));
     }
@@ -83,13 +90,13 @@ self.onmessage = async e => {
     });
     let hits = [], snare = null;
     if (kit) {
-      const heard = blend(out.adtof.activations, out.drums.activations, frames);
+      const heard = blend(out.adtof.activations, out[drums].activations, frames);
       // How strongly a snare was felt at every moment, even where it was too
       // faint to count as a hit: ghosts.js compares this across repeated bars.
       const cols = ['snare', 'rimshot', 'sideStick'].map(x => DRUMS.indexOf(x));
       snare = new Float32Array(frames);
       for (let f = 0; f < frames; f++) for (const c of cols) snare[f] = Math.max(snare[f], heard[f * DRUMS.length + c]);
-      hits = collect(heard, out.drums.hardness, DRUMS, DRUM_SETS, TRUST);
+      hits = collect(heard, out[drums].hardness, DRUMS, DRUM_SETS, TRUST);
     }
     if (latin.length) hits = merge(hits, collect(out.latin.activations, out.latin.hardness, LATIN, LATIN_SETS.filter(x => latin.includes(x.id)), undefined, h => settlePairs(h, spec, frames)));
     post({ type: 'result', hits, snare, seconds: (performance.now() - t0) / 1000 });
