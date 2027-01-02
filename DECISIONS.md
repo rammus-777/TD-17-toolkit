@@ -3,6 +3,44 @@
 Plain-language reasons behind the Toolkit's design, newest first.
 When something changes, add an entry rather than editing an old one.
 
+## January 2027: Repeats and written instructions in the Scanner
+
+Tested on a two-page PDF of a rock song with its recording. It's copyrighted, so neither is in this repository.
+
+**The Scanner keeps the printed bars and works out the playing order.** 71 printed bars turn out to be 128 played
+ones. The signs (repeats, endings, segno, coda …) are stored with the bar they're on, and `road.js` works out the route.
+So if you correct one sign, the route follows, and your note corrections stay. Editing a bar that
+comes back changes it every time it's played. There's a switch for that, since bands do vary repeats.
+
+**Signs are found by measuring, not by the trained model.** The model knew repeat signs, but missed most
+line-end ones in this style, and it had never seen ending brackets. Dots beside a thick line, and a bracket that
+runs from bar line to bar line, are simple shapes, so `marks.js` looks for those directly. A bracket only counts if
+a repeat sign closes it, because long beams looked like brackets on the funk book pages.
+
+**Written instructions come from the PDF's own text.** A PDF made by a music program contains its words as text, so
+there's no need to recognize letters. A photo has no such text: there, you add instructions by hand. The words are
+also wiped from the picture before the notes are read, because the "o" in "open" looked like an open hi-hat mark.
+
+**A sound the Toolkit doesn't have is never swapped silently.** This chart says "Play on Hi Hat Stand". The Scanner
+names what's missing, plays a stand-in (something that rings like metal: the ride bell), says that's only a guess,
+and asks what you want. Adding a new sound for each odd instruction was the other option. Ram didn't want that
+by default: books can ask for anything, so knowing what to do with the unknown matters more.
+
+**After a D.S., the repeats are taken again, unless you switch it off.** Common practice is said to be the opposite
+(https://musescore.org/en/node/331858). But in this recording the band takes them: 99% of the written kicks and snares are
+then in place, against 90% without. One song isn't a rule, so it's a switch.
+
+**"Find where it fits" lays the chart over the transcription** (`align.js`). It tries every starting beat, the song's tempo
+as it is, doubled and halved, and the repeats both ways. This song had been detected at 80 BPM, and the chart shows
+it's about 158. Matches scored 0.96 for this song and 0.61 for the funk chart (on the full mix, without splitting the drums). Against ten
+other songs this chart never got above 0.38, so below 0.5 the app says it couldn't find it.
+
+**Checked:** every sign and instruction on this PDF against the page by eye, the funk pages (still 136 of 142 bars right), 178 made-up
+lines in all fonts (same scores as before), and the whole path in the real app at desktop and phone width.
+**Known mistakes:** one cross-shaped note in bar 1 is missed (the bar is listed for checking). The x above the
+ledger line is assumed to be a ride, because it's played steadily and the recording agrees. On guitar tabs an ending is sometimes found where there is none.
+**Not tested:** by ear, Firefox, a real phone.
+
 ## January 2027: Techniques/Exercises
 
 **An exercise is a technique with a label.** Both have a name, notes, variants, a drum grid and a speed

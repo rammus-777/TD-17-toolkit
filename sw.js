@@ -18,7 +18,7 @@
    ===================================================================== */
 
 // BEGIN FILES (written by tools/update_sw.py, don't edit by hand)
-const VERSION = '8671cf96e176';
+const VERSION = '39cedc3197e6';
 const FILES = [
   "./",
   "index.html",
@@ -55,13 +55,18 @@ const FILES = [
   "js/modules/rudiments/data.js",
   "js/modules/rudiments/hybrids.js",
   "js/modules/rudiments/view.js",
+  "js/modules/scanner/align.js",
   "js/modules/scanner/chart.js",
   "js/modules/scanner/chartplayer.js",
+  "js/modules/scanner/marks.js",
   "js/modules/scanner/pdf.js",
   "js/modules/scanner/read.js",
+  "js/modules/scanner/road.js",
+  "js/modules/scanner/roadpanel.js",
   "js/modules/scanner/scan.worker.js",
   "js/modules/scanner/staves.js",
   "js/modules/scanner/view.js",
+  "js/modules/scanner/words.js",
   "js/modules/songs/drumedit.js",
   "js/modules/songs/drumscore.js",
   "js/modules/songs/ghosts.js",

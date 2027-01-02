@@ -9,8 +9,9 @@
       pages into pictures).
    2. scan.worker.js reads each one (staves.js finds the lines of music,
       the model and read.js read them).
-   3. chart.js turns that into a drum part, using the chart's legend: which
-      drum each symbol means. You can change the legend at any time.
+   3. chart.js turns that into a drum part, using the chart's legend (which
+      drum each symbol means), its repeat signs and its written instructions.
+      You can change all of those at any time.
    4. The drum-part editor from Songs (songs/drumedit.js) shows it, with the
       matching piece of your photo right above, so mistakes are easy to spot
       and fix.
@@ -29,10 +30,14 @@ import { barsOf, shiftMeters } from '../../core/meters.js';
 import { ChartPlayer } from './chartplayer.js';
 import * as chart from './chart.js';
 import { isPdf, pdfPages } from './pdf.js';
+import { RoadPanel } from './roadpanel.js';
+import { hasSigns, againMatters, routeText } from './road.js';
+import { lineUp, GOOD } from './align.js';
 
 const METERS = ['4/4', '3/4', '2/4', '5/4', '6/8', '12/8', '9/8', '7/8', '5/8', '2/2'];
 const MAX_SIDE = 3400;            // bigger photos are shrunk to this: enough detail, far less work
-let el, app, scan = null, panel = null, player = null, bars = [], lines = [], worker = null, urls = [], visit = 0;
+// printed: the bars as they are on the page. bars: the same in playing order, so a repeated bar is in it twice.
+let el, app, scan = null, panel = null, player = null, road = null, printed = [], order = [], bars = [], lines = [], worker = null, urls = [], visit = 0, fitted = null;      // fitted: where the chart was found in a song (see findFit)
 const q = s => el.querySelector(s);
 const url = blob => { const u = URL.createObjectURL(blob); urls.push(u); return u; };
 
@@ -40,7 +45,7 @@ function leave() {
   visit++;
   panel?.dispose(); panel = null; player?.dispose(); player = null;
   worker?.terminate(); worker = null;
-  urls.forEach(u => URL.revokeObjectURL(u)); urls = []; lines = []; bars = []; scan = null; if (app) app.onSpace = null;
+  urls.forEach(u => URL.revokeObjectURL(u)); urls = []; lines = []; bars = []; printed = []; order = []; road = null; fitted = null; scan = null; if (app) app.onSpace = null;
 }
 
 /* ---------- the list ---------- */
@@ -62,6 +67,7 @@ function listScreen() {
           <li>One photo per page, chosen in reading order. You can reorder them afterward.</li>
           <li>A PDF is easiest to read, if you have one. From a long one, type the pages you want first.</li>
           <li>For photos, flat, sharp and evenly lit works best. Fill the picture with the page.</li>
+          <li>Repeats, endings, D.S. and coda are followed. Written instructions such as "half open hi-hat" are read from PDFs, but not from photos.</li>
           <li>It reads music on a five-line staff. Handwriting and one- or two-line percussion staves don't work yet. Guitar tablature is skipped.</li>
         </ul>
         <p class="warn" id="scMsg" role="status"></p>
@@ -86,11 +92,11 @@ async function addPages(s, files, which, msg) {
   await media.persist();
   const my = visit, add = [];
   for (const f of files) {
-    const list = isPdf(f) ? await pdfPages(f, which, (i, n) => { if (my === visit) msg.textContent = `Opening page ${i} of ${n}…`; }) : [{ name: f.name, blob: f }];
+    const list = isPdf(f) ? await pdfPages(f, which, (i, n) => { if (my === visit) msg.textContent = `Opening page ${i} of ${n}…`; }) : [{ name: f.name, blob: f, text: null }];
     add.push(...list);
   }
   // Only once everything has opened, so a bad file doesn't leave half a scan.
-  for (const { name, blob } of add) { const id = newId(); await media.put(`${s.id}:photo:${id}`, blob); s.pages.push({ id, name, rot: 0 }); }
+  for (const { name, blob, text } of add) { const id = newId(); await media.put(`${s.id}:photo:${id}`, blob); if (text?.length) await media.put(`${s.id}:text:${id}`, text); s.pages.push({ id, name, rot: 0 }); }
   if (my === visit) msg.textContent = '';
 }
 
@@ -106,6 +112,7 @@ async function openScan(id) {
       <p class="warn" id="scMsg" role="status"></p>
       <section id="scWork" hidden><progress id="scProg" max="1" value="0"></progress> <p class="hint" id="scProgText"></p><button id="scStop">Cancel</button></section>
       <div id="scResult"></div>
+      <section id="scRoad" class="road" hidden></section>
       <section class="drums" id="scDrums" hidden></section>
       <section class="finder" id="scFinder" hidden></section>
       <section id="scAfter" hidden></section>
@@ -141,7 +148,7 @@ async function drawPages(s, open) {
     const i = +b.closest('li').dataset.i, a = b.dataset.a, p = s.pages[i];
     if (a === 'up' || a === 'down') { s.pages.splice(i, 1); s.pages.splice(i + (a === 'up' ? -1 : 1), 0, p); }
     else if (a === 'turn') p.rot = (p.rot + 90) % 360;
-    else if (b.dataset.armed) { s.pages.splice(i, 1); media.del(`${s.id}:photo:${p.id}`); }
+    else if (b.dataset.armed) { s.pages.splice(i, 1); media.del(`${s.id}:photo:${p.id}`); media.del(`${s.id}:text:${p.id}`); }
     else { b.dataset.armed = '1'; b.textContent = 'Tap again to remove'; return; }
     save(); drawPages(s, true);
   };
@@ -172,15 +179,15 @@ async function grayOf(blob, rot) {
   x.translate(c.width / 2, c.height / 2); x.rotate(rot * Math.PI / 180); x.drawImage(bmp, -w / 2, -h / 2, w, h); bmp.close();
   const d = x.getImageData(0, 0, c.width, c.height).data, gray = new Uint8Array(c.width * c.height);
   for (let i = 0; i < gray.length; i++) gray[i] = 0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2];
-  return { gray, w: c.width, h: c.height };
+  return { gray, w: c.width, h: c.height, scale: k };
 }
 
 async function readAll(s) {
   const my = visit, msg = q('#scMsg'), work = q('#scWork'), pages = [];
   msg.textContent = ''; work.hidden = false; q('#scRead').disabled = true;
-  panel?.dispose(); panel = null; player?.dispose(); player = null; q('#scDrums').hidden = q('#scAfter').hidden = q('#scFinder').hidden = true; q('#scResult').innerHTML = '';
+  panel?.dispose(); panel = null; player?.dispose(); player = null; road = null; q('#scDrums').hidden = q('#scAfter').hidden = q('#scFinder').hidden = q('#scRoad').hidden = true; q('#scResult').innerHTML = '';
   const show = (i, done, text) => { q('#scProg').value = (i + done) / s.pages.length; q('#scProgText').textContent = s.pages.length > 1 ? `Page ${i + 1} of ${s.pages.length}: ${text}` : text; };
-  let stop = false, tabs = 0, meter = s.meter;     // a time signature also carries over to the next page
+  let stop = false, tabs = 0, count = 0, meter = s.meter; const rules = [], said = {};     // a time signature also carries over to the next page
   try {
     worker = new Worker(new URL('./scan.worker.js', import.meta.url), { type: 'module' });
     const cancelled = new Promise((_, no) => { q('#scStop').onclick = () => { stop = true; worker?.terminate(); no(new Error('stopped')); }; });
@@ -188,10 +195,15 @@ async function readAll(s) {
     for (const [i, p] of s.pages.entries()) {
       show(i, 0, 'opening it…');
       const g = await grayOf(await media.get(`${s.id}:photo:${p.id}`), p.rot);
+      // The words of a PDF page, if its picture is still the way it was made.
+      const text = p.rot ? [] : (await media.get(`${s.id}:text:${p.id}`) || []).map(t => ({ ...t, x: t.x * g.scale, y: t.y * g.scale, w: t.w * g.scale, h: t.h * g.scale }));
       const res = await Promise.race([cancelled, new Promise((ok, no) => {
-        worker.onmessage = e => { const m = e.data; if (m.type === 'progress') { if (my === visit) show(i, m.done, m.text); } else if (m.type === 'result') { meter = m.meter; tabs += m.tabs; ok(m.lines); } else no(new Error(m.message)); };
+        worker.onmessage = e => { const m = e.data; if (m.type === 'progress') { if (my === visit) show(i, m.done, m.text); } else if (m.type === 'result') { meter = m.meter; tabs += m.tabs;
+          // Bars were counted from the top of this page. Count them from the start of the chart instead.
+          for (const r of m.rules) rules.push({ ...r, bar: r.bar + count }); for (const i in m.marks) said[+i + count] = m.marks[i];
+          count += m.lines.reduce((t, l) => t + l.bars.length, 0); ok(m.lines); } else no(new Error(m.message)); };
         worker.onerror = e => no(new Error(e.message || 'the scanner stopped unexpectedly'));
-        worker.postMessage({ ...g, meter }, [g.gray.buffer]);
+        worker.postMessage({ ...g, text, meter }, [g.gray.buffer]);
       })]);
       if (my !== visit) return;
       pages.push(res);
@@ -199,8 +211,9 @@ async function readAll(s) {
     const all = chart.listBars(pages.map(p => p.map(l => l.bars)));
     if (!all.length && tabs) throw new Error('this looks like guitar tablature with no other music on the page');
     if (!all.length) throw new Error('no drum music was found. Is the page the right way up? You can turn it under Pages');
-    s.ghosts = chart.plainIsGhost(all); s.bars = all.length; s.checked = []; s.tabs = tabs;
-    const score = chart.toScore(all, { legend: s.legend, ghosts: s.ghosts });
+    s.bars = all.length; s.checked = []; s.tabs = tabs;
+    const marks = chart.marksOf(all, said);
+    const score = chart.toScore(all, { legend: { ...chart.guessLegend(all), ...s.legend }, ghosts: chart.plainIsGhost(all), rules, marks, follow: hasSigns(marks), again: true });
     await media.put(`${s.id}:read`, pages); await media.put(`${s.id}:drums`, score); save();
     await drawPages(s, false); showChart(s, pages, score);
   } catch (err) { if (my === visit && !stop) msg.textContent = `Couldn't read it: ${err.message}.`; }
@@ -211,12 +224,15 @@ async function readAll(s) {
 
 async function showChart(s, pages, score) {
   const my = visit;
-  bars = chart.listBars(pages.map(p => p.map(l => l.bars)));
+  printed = chart.listBars(pages.map(p => p.map(l => l.bars)));
+  // A chart from before repeats and instructions existed: leave it as it was, with the signs switched off.
+  score.chart ||= { legend: { ...s.legend }, ghosts: !!s.ghosts, rules: [], marks: chart.marksOf(printed), follow: false, again: true, old: true };
+  reorder(score);
   lines = await Promise.all(pages.map(p => Promise.all(p.map(async l => ({ ...l, img: await createImageBitmap(l.png) })))));
   if (my !== visit) return;
   player = new ChartPlayer(app, score);
   app.onSpace = () => { panel?.togglePlay(); return true; };
-  q('#scDrums').hidden = q('#scAfter').hidden = false;
+  q('#scDrums').hidden = q('#scAfter').hidden = q('#scRoad').hidden = false;
   drawChecks(s);
   const finder = new FinderPanel(q('#scFinder'), { song: s, scan: true, go: (a, b) => {
     const t = x => player.beat.grid.secAt(x);
@@ -224,24 +240,55 @@ async function showChart(s, pages, score) {
     panel.showBeats(a); q('#dLoopBars').checked = true;
     q('#scDrums').scrollIntoView({ behavior: 'smooth', block: 'start' });
   } });
-  panel = new DrumPanel(q('#scDrums'), { song: s, app, player, scan: true, onScore: sc => finder.setScore(sc), onChange: save, onDraw: (a, b) => { player.setScore(panel?.score || score); drawPhoto(a, b); } });
+  panel = new DrumPanel(q('#scDrums'), { song: s, app, player, scan: true, onScore: sc => finder.setScore(sc), onChange: save,
+    barLabel, barNumber: i => order[i] ? order[i].i + (s.first ?? 1) : i + (s.first ?? 1),
+    // A bar that comes back is edited once, for all the times it's played. (Not if the chart itself was changed: that isn't an edit of one bar.)
+    afterEdit: json => { const before = JSON.parse(json), sc = panel.score; if (s.echo !== false && sc.chart.follow && JSON.stringify(before.chart) === JSON.stringify(sc.chart)) chart.echo(before, sc, order); },
+    onDraw: (a, b) => {
+      const sc = panel?.score || score; sc.chart ||= score.chart;
+      // Undo can bring back another set of repeats or sounds, so look at the score each time.
+      if (reorder(sc)) { road?.refresh(); drawChecks(s); drawAfter(s, sc); }
+      player.setScore(sc); drawPhoto(a, b);
+    } });
+  road = new RoadPanel(q('#scRoad'), { count: printed.length, get: () => (panel.score || score).chart, one: () => s.first ?? 1,
+    sounds: () => [...new Set(chart.symbolsUsed(printed).map(u => { const c = (panel.score || score).chart, [p, t] = u.key.split(':'); return c.legend[u.key] || chart.usual(+p, t); }))],
+    hear: k => panel.audition(k), go: i => goTo(s, i), set: change });
   drawAfter(s, score);
+}
+/** Change something about how the chart is played (see chart.js). One step for Undo. */
+function change(x) { if (player.playing) player.pause(); panel.edit(() => chart.remake(panel.score, printed, x)); }
+/** Work out the playing order again. Says whether the chart was changed since the last time. */
+let lastChart = '';
+function reorder(score) {
+  const now = JSON.stringify(score.chart), is = now !== lastChart || !order.length; lastChart = now;
+  if (is) { order = chart.playOrder(printed, score.chart); bars = order.map(o => printed[o.i]); }
+  return is;
+}
+/** "Bars 18–21, 2nd time" */
+function barLabel(from, to) {
+  const one = scan.first ?? 1, here = order.slice(from, to); if (!here.length) return `Bar ${from + one}`;
+  const runs = []; for (const o of here) { const r = runs[runs.length - 1]; if (r && o.i === r[1] + 1) r[1] = o.i; else runs.push([o.i, o.i]); }
+  const name = runs.map(([a, b]) => a === b ? a + one : `${a + one}–${b + one}`).join(', '), pass = here[0].pass;
+  return `Bar${here.length === 1 ? '' : 's'} ${name}${pass > 1 ? ` (${['', '', '2nd', '3rd'][pass] || `${pass}th`} time)` : ''}${order.length > printed.length ? ` · ${from + 1} of ${order.length}` : ''}`;
+}
+/** Show a printed bar, the first time it's played. */
+function goTo(s, i) {
+  const k = Math.max(0, order.findIndex(o => o.i === i));
+  if (player.playing) player.pause();
+  player.pausedAt = player.beat.grid.secAt(barsOf(panel.score).start(k)); panel.follow = false; panel.page = k; panel.render();
+  q('#scDrums').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
 /** The bars worth checking, as buttons that jump there. Red: it doesn't add up. */
 function drawChecks(s) {
-  const list = bars.map((b, i) => b.unsure || b.check ? i : -1).filter(i => i >= 0), done = new Set(s.checked || []);
-  const repeats = bars.some(b => b.repeat && /repeat/.test(b.repeat));
-  q('#scResult').innerHTML = `${s.tabs ? '<p class="warn">There\'s guitar tablature on these pages, so this is probably a guitar part. Tablature is skipped, and the notes above it are read as if they were drums. Use the drum part of the same music if you have it.</p>' : ''}<p>Read <b>${bars.length} bars</b>. ${list.length ? `${list.length === 1 ? 'This one was' : `These ${list.length} were`} harder to read, so check ${list.length === 1 ? 'it' : 'them'} against the photo.${bars.some(b => b.unsure) ? ' Red ones don\'t add up to a full bar, so something is certainly wrong there.' : ''}` : 'It was sure of every bar. A quick look against the photo is still wise.'}</p>
-    ${list.length ? `<div class="trow checks">${list.map(i => `<button data-bar="${i}" class="${bars[i].unsure ? 'bad' : ''} ${done.has(i) ? 'done' : ''}">${i + (s.first ?? 1)}</button>`).join('')}</div>` : ''}
-    <p><label>The first bar is number <input type="number" id="scFirst" value="${s.first ?? 1}" min="-9" max="999"></label> <span class="hint">to match the numbers in your book</span></p>
-    ${repeats ? '<p class="hint">This chart has repeat signs. They aren\'t followed yet: each bar plays once, in the order printed.</p>' : ''}`;
-  q('#scFirst').onchange = e => { s.first = parseInt(e.target.value) || 0; save(); drawChecks(s); panel.render(); q('#scBar') && (q('#scBar').value = s.first); };
+  const list = printed.map((b, i) => b.unsure || b.check ? i : -1).filter(i => i >= 0), done = new Set(s.checked || []);
+  q('#scResult').innerHTML = `${s.tabs ? '<p class="warn">There\'s guitar tablature on these pages, so this is probably a guitar part. Tablature is skipped, and the notes above it are read as if they were drums. Use the drum part of the same music if you have it.</p>' : ''}<p>Read <b>${printed.length} bars</b>. ${list.length ? `${list.length === 1 ? 'This one was' : `These ${list.length} were`} harder to read, so check ${list.length === 1 ? 'it' : 'them'} against the photo.${printed.some(b => b.unsure) ? ' Red ones don\'t add up to a full bar, so something is certainly wrong there.' : ''}` : 'It was sure of every bar. A quick look against the photo is still wise.'}</p>
+    ${list.length ? `<div class="trow checks">${list.map(i => `<button data-bar="${i}" class="${printed[i].unsure ? 'bad' : ''} ${done.has(i) ? 'done' : ''}">${i + (s.first ?? 1)}</button>`).join('')}</div>` : ''}
+    <p><label>The first bar is number <input type="number" id="scFirst" value="${s.first ?? 1}" min="-9" max="999"></label> <span class="hint">to match the numbers in your book</span></p>`;
+  q('#scFirst').onchange = e => { s.first = parseInt(e.target.value) || 0; save(); drawChecks(s); road?.refresh(); panel.render(); q('#scBar') && (q('#scBar').value = s.first); };
   for (const b of el.querySelectorAll('[data-bar]')) b.onclick = () => {
     const i = +b.dataset.bar; b.classList.add('done'); s.checked = [...new Set([...(s.checked || []), i])]; save();
-    if (player.playing) player.pause();
-    player.pausedAt = player.beat.grid.secAt(barsOf(panel.score).start(i)); panel.follow = false; panel.page = i; panel.render();
-    q('#scDrums').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    goTo(s, i);
   };
 }
 
@@ -269,20 +316,23 @@ function drawPhoto(from, to) {
 
 /** Under the music: the legend, and using it in a song. */
 function drawAfter(s, score) {
-  const used = chart.symbolsUsed(bars), songs = store.data.songs;
+  const c = score.chart, used = chart.symbolsUsed(printed), songs = store.data.songs;
   const options = sel => [['Drum kit', KIT_SOUNDS], ['Latin percussion', PERC_SOUNDS]].map(([label, list]) => `<optgroup label="${label}">${list.map(k => `<option value="${k}" ${k === sel ? 'selected' : ''}>${INSTRUMENTS[k].name}</option>`).join('')}</optgroup>`).join('');
   q('#scAfter').innerHTML = `
     <h2>What each symbol means</h2>
-    <p class="hint">Books differ. If a drum sounds wrong throughout, change it here and every note of that kind follows. Your other corrections stay.</p>
+    <p class="hint">Books differ. If a drum sounds wrong throughout, change it here and every note of that kind follows, except where an instruction says otherwise. Your other corrections stay.</p>
     <ul class="legend">${used.map((u, i) => { const [p, t] = u.key.split(':'); return `<li><canvas data-u="${i}" width="44" height="120" aria-hidden="true"></canvas>
       <div><b>${esc(chart.nameOf(u.key))}</b><span class="hint">${u.count} time${u.count === 1 ? '' : 's'}</span>
-      <select data-key="${u.key}" aria-label="Sound of: ${esc(chart.nameOf(u.key))}">${options(s.legend[u.key] || chart.usual(+p, t))}</select></div></li>`; }).join('')}</ul>
-    <label class="chk"><input type="checkbox" id="scGhosts" ${s.ghosts ? 'checked' : ''}> Snare notes without an accent are ghost notes</label>
+      <select data-key="${u.key}" aria-label="Sound of: ${esc(chart.nameOf(u.key))}">${options(c.legend[u.key] || chart.usual(+p, t))}</select></div></li>`; }).join('')}</ul>
+    <label class="chk"><input type="checkbox" id="scGhosts" ${c.ghosts ? 'checked' : ''}> Snare notes without an accent are ghost notes</label>
     <p class="hint">Some books work this way instead of using brackets. Check your book's key.</p>
+    ${c.follow ? `<label class="chk"><input type="checkbox" id="scEcho" ${s.echo !== false ? 'checked' : ''}> When I edit a bar that's repeated, change it every time it's played</label>` : ''}
     <h2>Use it in a song</h2>
     ${songs.length ? `<p>Copies this drum part to a song in your library, lined up with its beats.</p>
       <div class="trow"><label>Song <select id="scSong">${songs.map(x => `<option value="${x.id}">${esc(x.title)}</option>`).join('')}</select></label>
-      <label>The chart's first bar is the song's bar <input type="number" id="scBar" value="${s.first ?? 1}" min="-8" max="999"></label>
+      <button id="scFit">Find where it fits</button></div>
+      <p class="hint" id="scFitMsg" role="status">Compares the chart with the song's transcription, to find the bar it starts on and check the tempo.</p>
+      <div class="trow"><label>The chart's first bar is the song's bar <input type="number" id="scBar" value="${s.first ?? 1}" min="-8" max="999"></label>
       <button id="scUse">Copy to the song</button></div><p class="hint" id="scUseMsg" role="status"></p>`
     : '<p class="hint">Add a song under Songs first, then you can attach this drum part to it.</p>'}`;
   used.forEach((u, i) => {
@@ -290,27 +340,80 @@ function drawAfter(s, score) {
     c.getContext('2d').drawImage(im, u.x * 4 + 2 - 22, 36, 44, 120, 0, 0, 44, 120);
   });
   for (const sel of el.querySelectorAll('[data-key]')) sel.onchange = () => {
-    s.legend[sel.dataset.key] = sel.value; save(); panel.audition(sel.value); panel.edit(() => chart.rename(panel.score, sel.dataset.key, sel.value));
+    s.legend[sel.dataset.key] = sel.value; panel.audition(sel.value); change({ legend: { ...panel.score.chart.legend, [sel.dataset.key]: sel.value } });      // (also kept in `s`, for reading the pages again)
   };
-  q('#scGhosts').onchange = e => { s.ghosts = e.target.checked; save(); panel.edit(() => chart.setGhosts(panel.score, s.ghosts)); };
+  q('#scGhosts').onchange = e => change({ ghosts: e.target.checked });
+  q('#scEcho') && (q('#scEcho').onchange = e => { s.echo = e.target.checked; save(); });
   const use = q('#scUse'); if (!use) return;
-  q('#scSong').onchange = () => { delete use.dataset.armed; use.textContent = 'Copy to the song'; };
+  const song = () => songs.find(x => x.id === q('#scSong').value), disarm = () => { delete use.dataset.armed; use.textContent = 'Copy to the song'; };
+  // Still the song and the playing order it was found for? (Undo or a new repeat sign can change that.)
+  if (fitted && (fitted.order !== routeText(order) || !songs.some(x => x.id === fitted.song))) fitted = null;
+  if (fitted) { q('#scSong').value = fitted.song; q('#scBar').value = fitted.fit.bar + 1; q('#scFitMsg').textContent = fitted.text; }
+  const forget = () => { disarm(); if (fitted) { fitted = null; q('#scFitMsg').textContent = ''; } };
+  q('#scSong').onchange = forget;
+  q('#scBar').oninput = forget;                                    // your own number wins
+  q('#scFit').onclick = () => findFit(s, song());
   use.onclick = async () => {
-    const song = songs.find(x => x.id === q('#scSong').value), msg = q('#scUseMsg');
-    if (!song.bpm) { msg.textContent = `"${song.title}" has no tempo yet. Open it and detect or type its BPM first, so the bars know where to go.`; return; }
-    if (song.drums && !use.dataset.armed) { use.dataset.armed = '1'; use.textContent = `Tap again: replaces that song's drum part${song.meters ? ' and its meter changes' : ''}`; return; }
-    const src = panel.score, grid = new Grid({ bpm: song.bpm, offset: song.offset || 0, map: song.tempoMap }), { meter, meters, beats: shift } = shiftMeters(src, (parseInt(q('#scBar').value) || 1) - 1);
-    const copy = { ...JSON.parse(JSON.stringify(src)), bpm: song.bpm, offset: song.offset || 0, source: 'scanned chart', feel: {}, meter };
+    const x = song(), msg = q('#scUseMsg'), fit = fitted?.fit;
+    if (!x.bpm) { msg.textContent = `"${x.title}" has no tempo yet. Open it and detect or type its BPM first, so the bars know where to go.`; return; }
+    if (x.drums && !use.dataset.armed) { use.dataset.armed = '1'; use.textContent = `Tap again: replaces that song's drum part${x.meters ? ' and its meter changes' : ''}`; return; }
+    // Found by listening? Then count the song's beats the way the chart does.
+    if (fit) {
+      if (fit.bpm !== x.bpm) { x.bpm = fit.bpm; x.bpmSource = 'counted the way the chart is written'; }
+      x.offset = fit.offset; x.oneSet = true;                       // (oneSet: transcribing again keeps beat 1 here)
+      if (fit.map) { x.tempoMap = fit.map; delete x.fixedTempo; }
+    }
+    const src = panel.score, grid = new Grid({ bpm: x.bpm, offset: x.offset || 0, map: x.tempoMap }), { meter, meters, beats: shift } = shiftMeters(src, fit ? fit.bar : (parseInt(q('#scBar').value) || 1) - 1);
+    const copy = { ...JSON.parse(JSON.stringify(src)), bpm: x.bpm, offset: x.offset || 0, source: CHART, feel: {}, meter };
     if (meters) copy.meters = meters; else delete copy.meters;
-    delete copy.scan; if (song.tempoMap) copy.map = song.tempoMap;
+    delete copy.scan; delete copy.chart; if (x.tempoMap) copy.map = x.tempoMap;
     for (const [k, f] of Object.entries(src.feel)) copy.feel[+k + shift] = f;
     for (const n of copy.notes) { n.b += shift; n.p = n.b; n.t = grid.secAt(n.b); }
-    await media.put(`${song.id}:drums`, copy);
-    song.meter = meter; if (meters) song.meters = meters; else delete song.meters;
-    song.drums = { notes: copy.notes.length, made: Date.now() }; save();
-    delete use.dataset.armed; use.textContent = 'Copy to the song';
-    msg.innerHTML = `Done. <a href="#songs/${song.id}/practice">Open ${esc(song.title)}</a>. If it starts in the wrong place, copy it again with another bar number.`;
+    // The transcription is about to be replaced. Keep what was heard, so the chart can be lined up again after a correction.
+    const heard = await hitsOf(x); if (heard) await media.put(`${x.id}:heard`, { hits: heard, duration: x.audio?.duration || 0 });
+    await media.put(`${x.id}:drums`, copy);
+    x.meter = meter; if (meters) x.meters = meters; else delete x.meters;
+    x.drums = { notes: copy.notes.length, made: Date.now() }; save();
+    disarm();
+    msg.innerHTML = `Done. <a href="#songs/${x.id}/practice">Open ${esc(x.title)}</a>.${fit ? '' : ' If it starts in the wrong place, copy it again with another bar number.'}`;
   };
+}
+
+const CHART = 'scanned chart';      // what a song's drum part says it was made from
+/** What the transcriber heard in a song: [{ t, s }], or null if it wasn't transcribed. */
+async function hitsOf(song) {
+  const score = await media.get(`${song.id}:drums`);
+  // (`pooled` notes were filled in from other bars, so they weren't really heard. A copied chart wasn't heard either.)
+  if (score && score.source !== CHART) return score.notes.filter(n => !n.pooled).map(({ t, s, strength }) => ({ t, s, strength }));
+  const old = await media.get(`${song.id}:heard`);
+  return old && Math.abs(old.duration - (song.audio?.duration || 0)) < 0.5 ? old.hits : null;       // (not if the song got another recording since)
+}
+
+/** Find where the chart sits in a song, and at what speed and with which repeats it was played. */
+async function findFit(s, song) {
+  const say = t => { const m = q('#scFitMsg'); if (m) m.textContent = t; }, my = visit;
+  fitted = null;
+  if (!song.bpm) return say(`"${song.title}" has no tempo yet. Open it and detect or type its BPM first.`);
+  const hits = await hitsOf(song);
+  if (my !== visit) return;
+  if (!hits) return say(`There's no transcription of "${song.title}" to compare with. Open the song, transcribe its drums, then come back.`);
+  say('Comparing…'); await new Promise(r => setTimeout(r, 30));     // let the message appear: this takes a few seconds on a phone
+  if (my !== visit) return;
+  const now = panel.score, c = now.chart, ways = [now];
+  // Pages seldom say whether to take the repeats again after a jump back. The recording can tell.
+  if (c.follow && againMatters(printed.length, c.marks)) { const other = structuredClone(now); chart.remake(other, printed, { again: !c.again }); ways.push(other); }
+  const end = song.audio?.duration || Math.max(...hits.map(h => h.t)) + 2, fit = lineUp(ways, hits, song, end, barsOf(now).len(0));
+  if (!fit || fit.score < GOOD) return say(`Couldn't find this chart in "${song.title}"${fit ? ` (at best ${Math.round(fit.heard * 100)}% of its kicks and snares were there)` : ''}. Is it the same version of the song? You can still type the bar number yourself.`);
+  const mmss = t => `${t < 0 ? '−' : ''}${Math.floor(Math.abs(t) / 60)}:${(Math.abs(t) % 60).toFixed(1).padStart(4, '0')}`;
+  const text = [`Found it: ${Math.round(fit.heard * 100)}% of the chart's kicks and snares are in the recording. Bar 1 starts at ${mmss(fit.at)}${fit.at < -0.3 ? ', so the recording starts a little way into the chart' : ''}.`];
+  if (fit.speed !== 1) text.push(`The chart counts the song at ♩ = ${Math.round(fit.bpm)}, not ${Math.round(song.bpm)}. Copying changes that for the song too.`);
+  if (ways.length > 1 && Math.abs(fit.scores[0] - fit.scores[1]) > 0.02) {
+    const again = fit.which ? !c.again : c.again;
+    text.push(`After the jump back, the band ${again ? 'does take the repeats again' : "doesn't take the repeats again"}${fit.which ? ', so I changed that above' : ', as set above'}.`);
+  } else fit.which = 0;
+  if (fit.which) change({ again: !c.again });
+  fitted = { song: song.id, fit, order: routeText(order), text: text.join(' ') };
+  drawAfter(s, panel.score);
 }
 
 export default {

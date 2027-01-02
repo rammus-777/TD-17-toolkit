@@ -399,6 +399,17 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .legend canvas{flex:none;background:#fff;border-radius:6px}
 .legend div{display:flex;flex-direction:column;gap:2px;flex:1}.legend select{width:100%}
 
+.road h3{margin:16px 0 8px}
+.road summary{min-height:44px;display:flex;align-items:center}
+.road summary::before{content:"▸";margin-right:8px}.road [open]>summary::before{content:"▾"}   /* flex hides the browser's own arrow */
+.signlist,.rules{list-style:none;margin:0 0 12px;padding:0;display:grid;gap:8px}
+.signlist{grid-template-columns:repeat(auto-fill,minmax(250px,1fr))}
+.signlist li{display:flex;gap:6px}.signlist li button:first-child{flex:1;text-align:left}
+.rules li{background:var(--panel);border-radius:12px;padding:8px 10px}
+.rules .rhead{display:flex;align-items:center;gap:10px;margin-bottom:6px}.rules .rhead b{flex:1}
+.rules .ask{outline:2px solid #d98200}.rules .want{margin:0 0 8px}
+.rules .hint{margin:0}.rules select,.addrule select{max-width:100%}
+
 /* ---- techniques found in a song (modules/finder) ---- */
 .finds,.insongs{list-style:none;padding:0;margin:12px 0;display:grid;gap:10px}
 .find{padding:12px 14px;border-radius:12px;background:var(--panel)}
