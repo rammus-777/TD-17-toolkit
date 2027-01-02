@@ -18,7 +18,8 @@ offline once it has been opened once.
 - **Rudiments**: all 40 PAS rudiments, plus Vic Firth's 52 hybrid
   rudiments, as snare notation with sticking.
   Plays at any tempo with a count-in, joins a running metronome at the
-  next bar line, highlights the note being played, and has a speed
+  next bar line, highlights the note being played, can say the sticking out
+  loud ("right", "left flam" ...), and has a speed
   trainer that adds a few BPM every so many repeats.
 - **Techniques/Exercises**: blast beats (traditional, skank, hammer, bomb, gravity),
   double bass basics, and foot techniques (heel-up, swivel, heel-toe,
@@ -96,6 +97,7 @@ js/core/                   shared machinery every section uses
   kits.js                  your own kits: recipes, sound files, .zip import/export
   oneshot.js               one sound file → one clean drum hit (also reads AIFF)
   recorded.js              the Acoustic kit and other recordings with several strengths
+  spoken.js                the voice that says the sticking of a rudiment
   zip.js                   reading and writing .zip files
   storage.js               saving, loading, backups
   kit.js                   drum-kit grids (hi-hat, snare, kick …) → notes and strokes
@@ -148,6 +150,9 @@ See DECISIONS.md for why things are built the way they are.
   Studios and Karoryfer Lecolds, played by Austin McMahon, CC0 (public domain):
   https://github.com/sfzinstruments/virtuosity_drums. `sounds/acoustic/` and the
   .ogg files in `sounds/percussion/`, made by `tools/build_acoustic.py`.
+- The spoken sticking words in `sounds/voice/` were made with the Kokoro-82M text-to-speech
+  model (Apache 2.0) by `tools/build_voice.py`:
+  https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX
 
 ## Hosting and updates
 

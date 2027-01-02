@@ -18,7 +18,7 @@
    ===================================================================== */
 
 // BEGIN FILES (written by tools/update_sw.py, don't edit by hand)
-const VERSION = '9651e64b8002';
+const VERSION = '2fe516dd8e2b';
 const FILES = [
   "./",
   "index.html",
@@ -39,6 +39,7 @@ const FILES = [
   "js/core/practice.js",
   "js/core/recorded.js",
   "js/core/render.js",
+  "js/core/spoken.js",
   "js/core/storage.js",
   "js/core/tempomap.js",
   "js/core/transport.js",
@@ -122,7 +123,22 @@ const FILES = [
   "sounds/percussion/tumba.ogg",
   "sounds/percussion/vibraslap.flac",
   "sounds/percussion/woodblockHigh.flac",
-  "sounds/percussion/woodblockLow.flac"
+  "sounds/percussion/woodblockLow.flac",
+  "sounds/voice/hits.json",
+  "sounds/voice/left-backstick.ogg",
+  "sounds/voice/left-buzz.ogg",
+  "sounds/voice/left-drag.ogg",
+  "sounds/voice/left-flam.ogg",
+  "sounds/voice/left-malf.ogg",
+  "sounds/voice/left-sweep.ogg",
+  "sounds/voice/left.ogg",
+  "sounds/voice/right-backstick.ogg",
+  "sounds/voice/right-buzz.ogg",
+  "sounds/voice/right-drag.ogg",
+  "sounds/voice/right-flam.ogg",
+  "sounds/voice/right-malf.ogg",
+  "sounds/voice/right-sweep.ogg",
+  "sounds/voice/right.ogg"
 ];
 // END FILES
 

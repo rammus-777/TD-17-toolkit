@@ -21,7 +21,8 @@
 
 import { CATEGORIES, RUDIMENTS, fullPattern } from './data.js';
 import { HYBRIDS } from './hybrids.js';
-import { parse, swapHands } from '../../core/notation.js';
+import { parse, expand, swapHands } from '../../core/notation.js';
+import { planWords, voice } from '../../core/spoken.js';
 import { songList } from '../finder/library.js';
 
 /* Two sets share this screen: the 40 PAS rudiments and Vic Firth's 52
@@ -62,8 +63,10 @@ export default {
               <button id="rStart" class="ghostbtn"></button></div>
             <label class="chk"><input type="checkbox" id="rClick"> Click</label>
             <label class="chk"><input type="checkbox" id="rCountIn"> Count-in</label>
+            <label class="chk"><input type="checkbox" id="rSpoken" aria-describedby="rSpokenNote"> Spoken sticking instructions</label>
             <label class="chk"><input type="checkbox" id="rLeft"> Lead with left</label>
           </div>
+          <p class="hint" id="rSpokenNote" role="status" hidden></p>
           <details class="trainer" id="rTrainer">
             <summary>Speed trainer <span id="rTrainerState"></span></summary>
             <div class="trow">
@@ -125,6 +128,9 @@ export default {
     $('rCountIn').checked = store.settings.countIn;
     $('rClick').onchange = e => { store.set('clickWithPattern', e.target.checked); if (app.pattern.playing && startedHere) app.click.enabled = e.target.checked; };
     $('rCountIn').onchange = e => store.set('countIn', e.target.checked);
+    $('rSpoken').checked = store.settings.spokenSticking;
+    $('rSpoken').onchange = e => { store.set('spokenSticking', e.target.checked); app.spoken.set(e.target.checked); drawSpoken(); };
+    app.spoken.set(store.settings.spokenSticking);      // only on this screen: unmount() switches it off
 
     // ---- trainer ----
     const tInputs = { tOn: 'on', tStep: 'step', tEvery: 'every', tTarget: 'target' };
@@ -158,6 +164,7 @@ export default {
 
     app.transport.addEventListener('tempo', onTempo);
     app.transport.addEventListener('state', onState);
+    addEventListener('recorded', drawSpoken);           // the words have arrived (or couldn't be fetched)
     ro = new ResizeObserver(() => drawScore()); ro.observe($('rScore'));
 
     drawList();
@@ -170,6 +177,8 @@ export default {
 
   unmount() {
     stopHere();
+    app.spoken.set(false);
+    removeEventListener('recorded', drawSpoken);
     cancelAnimationFrame(raf);
     ro?.disconnect();
     app.transport.removeEventListener('tempo', onTempo);
@@ -215,6 +224,21 @@ function onTempo() {
   q('rBpm').textContent = toDisplay(app.transport.bpm, cur.meter);
   q('rStart').textContent = `Start tempo (${toDisplay(cur.bpm, cur.meter)})`;
   q('lgHint').textContent = `At ${unitFor(cur.meter).sym} = ${toDisplay(app.transport.bpm, cur.meter)}. How clean was it?`;
+  drawSpoken();
+}
+
+/* Under the checkboxes: tell you when the voice has to leave something out at this tempo. */
+function drawSpoken() {
+  const note = q('rSpokenNote');
+  let text = '';
+  if (store.settings.spokenSticking && voice.state === 'failed') {
+    text = "The voice couldn't be downloaded. Check your connection, then switch it off and on again.";
+  } else if (store.settings.spokenSticking && cur) {
+    const plan = planWords({ ...parsed, strokes: expand(parsed.notes) }, unitFor(cur.meter).factor, app.transport.bpm);
+    if (plan?.skipped) text = 'Too fast to say every stroke, so the voice leaves some out.';
+    if (plan?.shortened.length) text += `${text ? ' ' : ''}No time to say "${plan.shortened.join('" or "')}", so you ${text ? 'also ' : ''}only hear which hand.`;
+  }
+  note.textContent = text; note.hidden = !text;
 }
 function onState() {
   // Stopped from the bottom bar: put the metronome back to normal.

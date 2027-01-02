@@ -3,6 +3,23 @@
 Plain-language reasons behind the Toolkit's design, newest first.
 When something changes, add an entry rather than editing an old one.
 
+## January 2027: Spoken sticking in Rudiments
+
+**A voice says each stroke:** "right", "left", "right flam", "left drag", and "buzz", "malf", "backstick" or "sweep" where a
+rudiment has those. A flam or drag is named after the hand that plays the main stroke, so lR is a "right flam"
+(https://www.masterclass.com/articles/how-to-play-flam-rudiments). The second half of a diddle is just that hand again.
+
+**Sound files instead of the browser's own voice.** A browser voice can't be told exactly when to
+speak, so it would trail behind. The words were made once with a free speech model and are played by the same
+clock as the drums. The vowel lands on the stroke, because that's where we feel the beat of a word.
+
+**When it gets too fast, it says less.** Each word exists in several lengths, down to 0.12 seconds. That's enough for 16ths up to
+125 BPM. A flam needs 0.24 seconds. Without that time you only hear the hand, and when that doesn't fit either, the strokes
+between the counts are left out. The screen says so. Talking over itself, or falling behind, would be worse.
+
+**Checked:** the words against the sticking of all 92 rudiments, the timing in the browser, and whether a speech
+recognizer understands the clips. Firefox was only tested without live sound. **Not tested:** by ear, a real phone.
+
 ## January 2027: Repeats and written instructions in the Scanner
 
 Tested on a two-page PDF of a rock song with its recording. It's copyrighted, so neither is in this repository.
