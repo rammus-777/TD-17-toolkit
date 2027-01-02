@@ -23,8 +23,8 @@ with Latin percussion, where congas would otherwise turn into toms.
 120 BPM, so it called a 200 BPM song 100. Once the drums are written out there's a better clue: if many
 hits fall between the 16ths, the real tempo is faster (`rightSpeed` in `tempomap.js`). This only
 touches a tempo the app found by itself, never one you typed or took from a database.
-All ten songs of the album, at 155 to 250 BPM, now come out at the tempo printed on their tabs. Loose, fast shuffles can
-still be doubled by mistake now and then (2 of 60 made-up ones); the ÷2 button puts that right.
+All ten songs of the album, at 155 to 250 BPM, now come out at the tempo printed on their tabs.
+It only doubles up to 260 BPM. If it ever gets a song wrong, the ÷2 and ×2 buttons put it right.
 
 **A song played to a click keeps one tempo.** Following the band beat by beat slipped on fast,
 complex songs. If one fixed tempo fits the whole song about as well as it fits each

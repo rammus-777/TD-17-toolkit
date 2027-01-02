@@ -272,7 +272,8 @@ export function rightSpeed(hits, song, duration) {
   let on = 0, between = 0;
   for (const h of drums) { const x = grid.beatAt(h.t) * 8 - 2 * now.turn, k = Math.round(x); if (Math.abs(x - k) < 0.25) { on++; if (k % 2) between++; } }
   const possible = Math.exp(-2 * (Math.PI * 8 * 0.018 * base.bpm / 60) ** 2);
-  if (base.bpm <= 150 && between / on > 0.2 && neat(3).v < Math.max(now.v, finer.v) && finer.v > Math.min(now.v, 0.6 * possible)) { base = fitSteady(hits, { bpm: base.bpm * 2, offset: song.offset || 0 }); moved = true; }
+  // (Not above 130: real songs over 260 are too rare to be worth the risk.)
+  if (base.bpm <= 130 && between / on > 0.2 && neat(3).v < Math.max(now.v, finer.v) && finer.v > Math.min(now.v, 0.6 * possible)) { base = fitSteady(hits, { bpm: base.bpm * 2, offset: song.offset || 0 }); moved = true; }
   return moved ? { bpm: base.bpm, offset: base.offset } : null;
 }
 
@@ -303,7 +304,8 @@ function clock(hits, bpm) {
  * places its hits at the same spot of the grid, however loosely they're played. So compare
  * how neat the whole song is with how neat its 10-second pieces are on
  * their own. To a click they're nearly the same (0.76 or more on a metal album); with a band
- * that drifts, the pieces are neat but disagree with each other, so the whole is far less neat.
+ * that drifts, the pieces are neat but disagree with each other, so the whole is less neat
+ * (0.67 or less on a live Latin album).
  *
  * It matters because following the beat through a fast, complex song isn't safe: the
  * tracker slipped by a few beats in several of that album's songs, mostly where the rhythm changed.
@@ -312,7 +314,7 @@ function isSteady(hits, { bpm }) {
   const pieces = new Map(); for (const h of hits) { const k = Math.floor(h.t / 10); if (!pieces.has(k)) pieces.set(k, []); pieces.get(k).push(h); }
   let n = 0, sum = 0;
   for (const p of pieces.values()) if (p.length >= 20) { n += p.length; sum += clock(p, bpm).v * p.length; }
-  return n > 0 && pieces.size >= 3 && clock(hits, bpm).v > 0.6 * sum / n;
+  return n > 0 && pieces.size >= 3 && clock(hits, bpm).v > 0.7 * sum / n;
 }
 
 /**
