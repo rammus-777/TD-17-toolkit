@@ -91,11 +91,14 @@ bursts are "Likely" at best.
   (gravity blasts 73 to 82%) and 97 to 99% of straight 16ths on the kick, at the right speed.
   Gallops (91% at 160, 31% at 240) and triplets (97% at 160, 30% at 240) fall off at high
   speed.
-- *Six songs from a metal album*, transcribed by the app. The blasts and double
+- *Ten songs from a metal album*, transcribed by the app. The blasts and double
   bass came out at the tempo printed in each song's guitar tab, which the finder
-  never sees. In fast, busy passages, between 4 and 16% of the time had no technique named,
-  mostly fills. Nobody has written down what the drummer played, so we can't
-  say how many finds are right.
+  never sees. In fast, busy passages, between 3 and 16% of the time had no technique named
+  (26% in one song), mostly fills. Nobody has written down what the drummer played, so we can't
+  say how many finds are right. No gravity blasts were found. In the fastest song (250 BPM) the
+  longest blasts were checked against the drum stem: there's almost no sound between the
+  kick and snare strokes, so those really are traditional blasts and not gravity blasts
+  with missing notes.
 - *False alarms:* 814 minutes of human drumming without metal (Groove MIDI
   Dataset, Google Magenta, CC BY 4.0). It reported a blast four times, 7 seconds in all,
   and double bass once. Nobody has checked those recordings for real blasts, so
