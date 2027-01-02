@@ -38,7 +38,7 @@
 
 import { beatsPerBar, gridOf } from '../songs/drumscore.js';
 
-export const VERSION = 1;          // raise when the rules change, so saved results are worked out again
+export const VERSION = 2;          // raise when the rules change, so saved results are worked out again
 
 /* ---------- the limits, all in one place ----------
    Sources: Wikipedia "Blast beat": usually called a blast from 16ths at 180
@@ -69,8 +69,9 @@ export function analyze(score, practice = {}, opts = {}) {
   if (ctx.notes.length < 4) return [];
   const blast = blasts(ctx), gallop = gallops(ctx).filter(g => overlap(g, blast) < 0.5);
   const feet = doubleBass(ctx).filter(d => !partOf(d, blast, gallop));
-  const finds = [...blast, ...feet, ...gallop, ...rolls(ctx), ...graces(ctx),
-    ...rudiments(ctx, practice.rudiments || []), ...grooves(ctx, practice.grooves || []), ...polys(ctx, practice.polys || [])];
+  const finds = [...blast, ...feet, ...gallop, ...graces(ctx),
+    // A blast's snare stream isn't a rudiment: the other hand is on a cymbal, even if the transcriber missed it.
+    ...[...rolls(ctx), ...rudiments(ctx, practice.rudiments || [])].filter(f => f.sure === 'clear' || overlap(f, blast) < 0.4), ...grooves(ctx, practice.grooves || []), ...polys(ctx, practice.polys || [])];
   if (!ctx.known) for (const f of finds) unknownSpeed(f);
   for (const f of finds) { f.from = r2(f.from); f.to = r2(f.to); f.t0 = r2(f.t0); f.t1 = r2(f.t1); if (f.rate) f.rate = r2(f.rate); }
   return finds.filter(f => !f.drop).sort((a, b) => a.t0 - b.t0 || a.kind.localeCompare(b.kind));
@@ -118,39 +119,74 @@ function dedupe(list) {
 /* =====================================================================
    STREAMS: runs of evenly spaced hits
    ---------------------------------------------------------------------
-   The transcriber misses a hit now and then, so a run may have holes.
-   We keep a running idea of the gap (`p`) and expect the next hit one gap
-   later; if it isn't there but one comes after two gaps, it's a hole.
-   Too many holes end the run.
+   Think of tapping along: after a few hits you know when the next one is due,
+   and you keep tapping even if one is missing. `due` is that inner tap and `p` the
+   time between taps. A hit close to a tap belongs to the run and pulls the tap a
+   little toward it. Comparing with the tap rather than with the hit before matters: real feet are
+   uneven (on one metal recording the gaps go 70, 120, 70, 90 ms), and still
+   every hit is near its tap.
+   A tap without a hit is a hole. Too many holes end the run.
    ===================================================================== */
 
 export function runs(list, { min, max = 30, atLeast, holes = 0.2 }) {
-  const out = [];
-  const pMin = 1 / max, pMax = 1.12 / min;
-  let i = 0;
-  while (i < list.length - 1) {
-    const first = list[i + 1].t - list[i].t;
-    if (first < pMin || first > pMax) { i++; continue; }
-    let p = first, j = i + 1;
-    const at = [0, 1];                        // which stroke of the run each hit is, holes counted
-    while (j < list.length - 1) {
-      const gap = list[j + 1].t - list[j].t;
-      // Hit times are 10 ms steps, so allow at least that much wobble.
-      const slack = Math.max(0.016, 0.3 * p);
-      // A run that's well under way may miss two in a row.
-      const k = Math.abs(gap - p) <= slack ? 1 : Math.abs(gap - 2 * p) <= slack ? 2 : at.length >= 6 && Math.abs(gap - 3 * p) <= slack ? 3 : 0;
-      // Count holes among the last dozen strokes only. Otherwise a long perfect stretch would
-      // "pay for" a later part that isn't a stream at all.
-      const now = at[at.length - 1], back = at.length - at.findIndex(x => x >= now - 11), missed = Math.min(now + 1, 12) - back;
-      if (!k || k > 1 && missed + k - 1 > holes * (Math.min(at.length, 10) + 2)) break;
-      p += (0.2 / k) * (gap / k - p);
-      j++; at.push(at[at.length - 1] + k);
+  const out = [], pMin = 1 / max, pMax = 1.12 / min;
+  for (let i = 0; i < list.length - 1;) {
+    let best = null;
+    // The first gap may be an uneven one, so also try the average of the first two and four.
+    for (const m of [1, 2, 4]) {
+      if (i + m >= list.length) break;
+      const p = (list[i + m].t - list[i].t) / m;
+      if (p < pMin || p > pMax) continue;
+      const r = follow(list, i, p, holes);
+      if (r.at.length >= atLeast && (!best || r.at.length > best.at.length)) { r.rate = slope(r.at, r.hits); if (r.rate >= min && r.rate <= max) best = r; }
     }
-    const rate = slope(at, list.slice(i, j + 1)), n = at[at.length - 1] + 1;
-    if (at.length >= atLeast && rate >= min && rate <= max) { out.push({ a: i, b: j, n, at, heard: at.length, t0: list[i].t, t1: list[j].t, rate, from: list[i].b, to: list[j].b }); i = j; }
-    else i++;
+    if (!best) { i++; continue; }
+    const { at, hits, j } = best, z = hits[hits.length - 1];
+    out.push({ a: i, b: j, n: at[at.length - 1] + 1, at, hits, heard: at.length, t0: list[i].t, t1: z.t, rate: best.rate, from: list[i].b, to: z.b });
+    i = j;
   }
   return out;
+}
+
+/**
+ * How far the hits are from a perfectly even stream, as a share of the gap (0 = machine-like).
+ * Measured a dozen hits at a time, each with its own straight line, because a band that slowly
+ * speeds up over half a minute is still playing evenly.
+ */
+function wobble(r) {
+  const size = 12, parts = Math.max(1, Math.floor(r.hits.length / size));
+  let sum = 0;
+  for (let k = 0; k < parts; k++) {
+    const from = k * size, to = k === parts - 1 ? r.hits.length : from + size;
+    const hits = r.hits.slice(from, to), at = r.at.slice(from, to), n = hits.length;
+    const mt = hits.reduce((s, h) => s + h.t, 0) / n, ma = at.reduce((s, x) => s + x, 0) / n;
+    sum += hits.reduce((s, h, i) => s + Math.abs((h.t - mt) * r.rate - (at[i] - ma)), 0);
+  }
+  return sum / r.hits.length;
+}
+
+/** Tap along from hit i with gap p. Returns the hits that belong, and which tap each one is. */
+function follow(list, i, p, holes) {
+  const at = [0], hits = [list[i]]; const stray = []; let due = list[i].t, last = i;
+  for (;;) {
+    let found = null;
+    // The next tap with a hit near it. A run that's well under way may miss two in a row.
+    for (let k = 1; k <= (at.length >= 6 ? 3 : 2) && !found; k++) {
+      const t = due + k * p, tol = Math.max(0.016, 0.3 * p);
+      for (let x = last + 1; x < list.length && list[x].t <= t + tol; x++) if (list[x].t >= t - tol && (!found || Math.abs(list[x].t - t) < Math.abs(found.e))) found = { x, k, e: list[x].t - t };
+    }
+    if (!found) break;
+    // Count holes among the last dozen taps only. Otherwise a long perfect stretch would
+    // "pay for" a later part that isn't a stream at all. Hits between taps count against it too.
+    const { x, k, e } = found, now = at[at.length - 1], missed = Math.min(now + 1, 12) - (at.length - at.findIndex(v => v >= now - 11));
+    for (let y = last + 1; y < x; y++) stray.push(now);
+    if (k > 1 && missed + k - 1 > holes * (Math.min(at.length, 10) + 2)) break;
+    // Several strays close together: the music has changed to something twice as fast, so end where that began.
+    if (stray.length > 2 && stray[stray.length - 3] > now - 8) { while (at.length > 1 && at[at.length - 1] > stray[stray.length - 3]) { at.pop(); hits.pop(); } last = list.indexOf(hits[hits.length - 1], i); break; }
+    due += k * p + 0.35 * e; p += 0.06 * e / k; last = x;
+    at.push(now + k); hits.push(list[x]);
+  }
+  return { at, hits, j: last };
 }
 // Strokes per second, from a straight line through all the hits: steadier than the first and last alone.
 function slope(at, hits) {
@@ -196,14 +232,15 @@ const BLASTS = {
   traditional: { per: 2, text: 'Kick and snare take turns in one even stream.' },
   skank: { per: 2, text: 'Kick and snare take turns, with the cymbal on both.' },
   hammer: { per: 1, text: 'Kick and snare land together in an unbroken stream.' },
-  bomb: { per: 2, text: 'The snare plays 8ths right on top of 16ths on the kick.' }
+  bomb: { per: 2, text: 'The snare plays 8ths right on top of 16ths on the kick.' },
+  blast: { per: 2, text: 'The snare keeps blasting in 8ths over a busy kick, but the kick\'s notes are too patchy to say which kind of blast it is.' }
 };
 
 function blasts(ctx) {
   const { snare, kick, cym } = ctx, out = [];
   for (const run of runs(snare, { min: 3.2, max: 22, atLeast: 6 })) {
     const p = 1 / run.rate, tol = Math.min(0.03, Math.max(0.018, p * 0.2));
-    const hits = snare.slice(run.a, run.b + 1);
+    const hits = run.hits;
     const marks = hits.map((h, i) => {
       const next = hits[i + 1] && hits[i + 1].t - h.t < 1.5 * p ? hits[i + 1].t : h.t + p, mid = (h.t + next) / 2;
       return { k0: near(kick, h.t, tol) ? 1 : 0, k1: near(kick, mid, tol) ? 1 : 0, c0: near(cym, h.t, tol) ? 1 : 0, c1: near(cym, mid, tol) ? 1 : 0, ghost: h.d === 'ghost' };
@@ -221,7 +258,7 @@ function blasts(ctx) {
       if (k0 < 0.3 && k1 > 0.65) return c0 > 0.6 && c1 > 0.6 ? 'skank' : 'traditional';
       if (k0 > 0.65 && k1 > 0.65) return 'bomb';
       if (k0 > 0.7 && k1 < 0.3) return 'hammer';
-      return null;
+      return run.rate > 5 && k0 + k1 > 0.7 ? 'blast' : null;
     });
     const parts = [];
     for (let i = 0; i < labels.length;) {
@@ -242,7 +279,10 @@ function blasts(ctx) {
         // `rate` counts the fastest stream: kick and snare together in a traditional blast, the feet in a bomb blast, the unison in a hammer blast.
         const rate = one * d.per, same16 = kind === 'hammer' ? rate * 2 : rate;
         if (same16 < (kind === 'skank' ? 6.6 : LIMITS.slowBlast)) continue;
-        Object.assign(f, { rate, ladder: same16 * 15, sure: 'clear', slow: same16 < LIMITS.blast * 0.97, keys: [`technique:blast-beats:${kind}`], why: d.text });
+        Object.assign(f, { rate, ladder: same16 * 15, sure: kind === 'blast' ? 'likely' : 'clear', slow: same16 < LIMITS.blast * 0.97,
+          keys: (kind === 'blast' ? ['traditional', 'bomb', 'hammer'] : [kind]).map(k => `technique:blast-beats:${k}`), why: d.text });
+        // Above 210 BPM the transcriber can lose most of a gravity blast's snare strokes, and what's left looks just like this.
+        if (kind === 'traditional' && rate > 14 && !ctx.scan) { f.sure = 'likely'; f.maybe = ['technique:blast-beats:gravity']; f.why += ' At this speed a gravity blast with missing snare notes would look the same.'; }
       }
       out.push(f);
     }
@@ -262,23 +302,37 @@ function blasts(ctx) {
 const FEET = ['heel-up', 'swivel-both', 'heel-toe', 'slide', 'swivel-one'].map(v => 'technique:foot-technique:' + v);
 
 function doubleBass(ctx) {
-  const list = runs(ctx.kick, { min: LIMITS.slowKicks, max: 24, atLeast: LIMITS.kicks - 1 }).filter(r => r.n >= (r.rate < LIMITS.doubleBass ? 2 : 1) * LIMITS.kicks).map(r => {
+  const list = runs(ctx.kick, { min: LIMITS.slowKicks, max: 24, atLeast: LIMITS.kicks - 1 })
+    /* A broken pattern (x.xx x.xx) can pass for an even stream at three quarters of the speed, but
+       only badly. Uneven feet reach about 0.14; anything worse isn't a stream. */
+    .filter(r => r.n >= (r.rate < LIMITS.doubleBass ? 2 : 1) * LIMITS.kicks && wobble(r) < 0.16).map(r => {
     const slow = r.rate < LIMITS.doubleBass;
     // How many strokes share a beat tells 16ths from triplets, even when the tempo is half or double.
     const per = ctx.scan ? (r.n - 1) / (r.to - r.from) : r.rate * 60 / gridOf(ctx.score).bpmAt((r.t0 + r.t1) / 2);
     const trip = [3, 6, 12, 1.5].some(x => Math.abs(per / x - 1) < 0.07);
-    return { kind: trip ? 'kick-triplets' : 'kick-16ths', sure: slow ? 'fits' : 'clear', from: r.from, to: r.to, t0: r.t0, t1: r.t1, n: r.n, heard: r.heard, rate: r.rate,
+    /* A short burst that's uneven, or whose speed doesn't divide the beat, may be a broken
+       pattern or have notes missing, so don't sound certain about it. Charts print exact beats. */
+    const grid = [1.5, 2, 3, 4, 6, 8, 12].some(x => Math.abs(per / x - 1) < 0.08);
+    const shaky = !slow && !ctx.scan && r.n < 14 && (!grid || wobble(r) > 0.11);
+    return { kind: trip ? 'kick-triplets' : 'kick-16ths', sure: slow ? 'fits' : shaky ? 'likely' : 'clear', from: r.from, to: r.to, t0: r.t0, t1: r.t1, n: r.n, heard: r.heard, rate: r.rate,
       ladder: trip ? r.rate * 10 : r.rate * 15, keys: [`technique:double-bass:${trip ? 'triplets' : 'sixteenths'}`], maybe: FEET,
-      why: `An unbroken stream of ${trip ? 'triplets' : 'even notes'} on the kick.${slow ? ' Slow enough that one foot could play it.' : ''}` };
+      why: `An unbroken stream of ${trip ? 'triplets' : 'even notes'} on the kick.${slow ? ' Slow enough that one foot could play it.' : ''}${shaky ? ' It\'s a short burst and not quite even, so the exact rhythm is a guess.' : ''}` };
   });
-  return join(list, 0.45);
+  /* Kick patterns made of 16ths with single gaps (x.xx xxxx x.xx). Either it's written that
+     way or the transcriber missed a few, so "likely". At least two thirds of the 16ths must be there. */
+  const full = join(list, 0.45), loose = runs(ctx.kick, { min: LIMITS.doubleBass, max: 20, atLeast: 9, holes: 0.34 })
+    .filter(r => wobble(r) < 0.16 && r.heard >= 0.66 * r.n && r.heard / (r.t1 - r.t0) > 6.5)
+    .map(r => ({ kind: 'kick-gaps', sure: 'likely', from: r.from, to: r.to, t0: r.t0, t1: r.t1, n: r.n, heard: r.heard, rate: r.rate, ladder: r.rate * 15, keys: ['technique:double-bass:sixteenths'], maybe: FEET,
+      why: 'Fast 16ths on the kick with short gaps in between. The gaps may be part of the pattern, or notes the transcriber missed.' }))
+    .filter(r => overlap(r, full) < 0.5);
+  return [...full, ...join(loose, 0.45)].sort((a, b) => a.t0 - b.t0);
 }
 
 /* In most blasts the kick is a steady 8th-note stream too. At those speeds that's part of
    the blast, not double bass as well (a bomb blast's 16ths are both). And a gallop
    looks like a stream with every fourth note missing. */
 const overlap = (f, list) => list.reduce((s, x) => s + Math.max(0, Math.min(x.t1, f.t1) - Math.max(x.t0, f.t0)), 0) / (f.t1 - f.t0 || 1);
-const partOf = (d, blast, gallop) => d.rate < 10 && overlap(d, blast.filter(b => b.kind !== 'bomb')) > 0.6 || d.heard < 0.85 * d.n && overlap(d, gallop) > 0.4;
+const partOf = (d, blast, gallop) => (d.rate < 10 || d.kind === 'kick-gaps') && overlap(d, blast.filter(b => b.kind !== 'bomb')) > 0.6 || d.heard < 0.85 * d.n && overlap(d, gallop) > 0.4;
 
 /** One 8th and two 16ths, over and over, on the kick. */
 function gallops(ctx) {
@@ -318,11 +372,12 @@ function rolls(ctx) {
   const exact = runs(h, { min, max: 30, atLeast: 4, holes: 0 }), open = runs(h, { min, max: 30, atLeast: 7, holes: 0.12 });
   const list = [...exact.map(r => ({ ...r, exact: true })), ...open];
   for (const r of list) {
-    const hits = h.slice(r.a, r.b + 1), p = 1 / r.rate, tol = Math.min(0.03, 0.3 * p);
+    const hits = r.hits, p = 1 / r.rate, tol = Math.min(0.03, 0.3 * p);
     // A hand that's on a cymbal isn't rolling.
     if (hits.filter(x => near(ctx.cym, x.t, tol)).length > 0.25 * hits.length + 1) continue;
     const before = r.a ? h[r.a].t - h[r.a - 1].t : 9, after = r.b + 1 < h.length ? h[r.b + 1].t - h[r.b].t : 9;
-    const counted = r.exact && before > 1.7 * p && after > 1.7 * p && STROKES[r.n];
+    const gaps = hits.slice(1).map((x, i) => x.t - hits[i].t), even = Math.max(...gaps) < 1.7 * Math.min(...gaps) + 0.005;
+    const counted = r.exact && even && before > 1.7 * p && after > 1.7 * p && STROKES[r.n];
     if (r.exact ? !counted : r.n < 8 || out.some(f => f.count && f.t0 < r.t1 && f.t1 > r.t0)) continue;
     const long = r.n >= 8 ? ['single-stroke-roll', 'double-stroke-open-roll'] : [];
     const sticks = sticking(hits);
