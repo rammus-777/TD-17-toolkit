@@ -141,7 +141,8 @@ function findSpacings(ink) {
   }
   scores.sort((a, b) => b[1] - a[1]);
   const out = [];
-  for (const [s] of scores) if (out.every(o => Math.abs(Math.log(s / o)) > 0.18)) out.push(s);
+  // (A spacing with far fewer votes than the winner isn't worth the time.)
+  for (const [s, votes] of scores) if (votes > 0.25 * scores[0][1] && out.every(o => Math.abs(Math.log(s / o)) > 0.18)) out.push(s);
   return out;
 }
 
@@ -160,8 +161,10 @@ function findSpacings(ink) {
 export function findStaves(gray) {
   const ink = toInk(gray), spacings = findSpacings(ink);
   let tabs = 0;
-  for (const s0 of spacings.slice(0, 4)) {
-    const all = locate(ink, s0), staves = all.filter(t => !t.tab);
+  for (const [i, s0] of spacings.slice(0, 4).entries()) {
+    // A second choice has to look clearly like staves, or a picture without any music would end up full of false ones. (Less so if
+    // there's tablature: then there's music here for certain.)
+    const all = locate(ink, s0).filter(t => !i || t.clear > (tabs ? 0.04 : 0.1)), staves = all.filter(t => !t.tab);
     tabs = Math.max(tabs, all.length - staves.length);
     // Nothing at all there: the vote was wrong. (Close-set beams on a page of 16ths can outvote thin staff lines.)
     if (staves.length && staves.length >= all.length / 2) return { ink, spacing: s0, tabs, staves };
@@ -326,11 +329,12 @@ function findFaint(staves, faint, H) {
  * keeping the one where the WEAKEST line is strongest puts that right.
  */
 function tidy(path, faint) {
-  const weakest = p => Math.min(...[-2, -1, 0, 1, 2].map(k => lineEvidence(faint, p, k)));
+  const five = p => [-2, -1, 0, 1, 2].map(k => lineEvidence(faint, p, k)), sum = l => l.reduce((a, b) => a + b);
   let best = null;
   for (const k of [0, -1, 1, -2, 2]) {
-    const p = settle(path.map(q => ({ ...q, y: q.y + k * q.s })), faint), w = weakest(p);
-    if (!best || w > best.w + 0.01) best = { p, w };
+    const p = settle(path.map(q => ({ ...q, y: q.y + k * q.s })), faint), l = five(p), w = Math.min(...l);
+    // Two spaces off is rare, and ledger lines can fake it. So then the five together must be clearer too.
+    if (!best || w > best.w + 0.01 && (Math.abs(k) < 2 || sum(l) > best.sum)) best = { p, w, sum: sum(l) };
   }
   const full = extend(best.p, faint);
   return { path: full, clear: fiveLines(faint, full) };

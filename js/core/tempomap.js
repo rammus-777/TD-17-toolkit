@@ -239,25 +239,36 @@ function otherTempo(hits, song, duration, now, bpb) {
  * counted as 100 comes out as a page full of 32nds, and its triplets don't fit the
  * grid at all. The clue is in the drums: if a good share of the kick, snare and tom
  * hits fall on the 32nds BETWEEN the 16ths, the beat is being counted too slowly.
- * (On a metal album with printed tempos, about 40% do when the tempo is halved and
- * 8% when it's right. Funk and rock ghost notes sit on the 16ths.)
+ * (On a metal album with printed tempos, about 4 in 10 do when the tempo is halved.
+ * Funk and rock ghost notes sit on the 16ths.)
  * Also tries the 2/3 and 3/4 mistakes, see otherTempo().
  *
  * Never use this on a tempo someone typed in.
  * Returns the corrected { bpm, offset }, or null if the tempo is fine.
  */
 export function rightSpeed(hits, song, duration) {
-  const r = trackBeats(hits, song, duration); if (!r) return null;
-  const other = otherTempo(hits, song, duration, r, song.meter ? song.meter[0] * 4 / song.meter[1] : 4);
-  const g = new Grid({ map: (other || r).map }), base = other ? other.bpm : song.bpm;
   const drums = hits.filter(h => ['kick', 'snare', 'rimshot', 'tomHigh', 'tomMid', 'tomFloor'].includes(h.s));
-  let between = 0;
-  for (const h of drums) { const x = g.beatAt(h.t) * 8, k = Math.round(x); if (k % 2 && Math.abs(x - k) < 0.25) between++; }   // (the 0.25 keeps triplets out)
-  const twice = base <= 150 && drums.length >= 60 && between / drums.length > 0.25;
-  if (!twice && !other) return null;
-  const fit = fitSteady(hits, { bpm: base * (twice ? 2 : 1), offset: song.offset || 0 });
-  // A band that drifts has no exact tempo to find. mapFor() deals with that, and with its 2/3 mistakes.
-  return twice || isSteady(hits, fit) ? fit : null;
+  if (drums.length < 60) return null;
+  // First suppose it was recorded to a click. If the hits ignore the detected tempo
+  // completely but line up at 3/2 of it (or 4/3 …), that settles it.
+  const fits = x => fitSteady(hits, { bpm: song.bpm * x, offset: song.offset || 0 });
+  let base = fits(1), grid, moved = false;
+  if (base.v < 0.1) for (const x of [3 / 2, 4 / 3, 3 / 4, 2 / 3]) { const f = fits(x); if (f.v > 0.2 && f.v > base.v + 0.1) { base = f; moved = true; } }     // faster ones first: a slower one must be clearly better
+  if (isSteady(hits, base)) grid = new Grid(base);
+  else {
+    // Not to a click: follow the beat instead.
+    const r = trackBeats(hits, song, duration); if (!r) return null;
+    const other = otherTempo(hits, song, duration, r, song.meter ? song.meter[0] * 4 / song.meter[1] : 4);
+    grid = new Grid({ map: (other || r).map }); base = { ...base, bpm: other ? other.bpm : song.bpm }; moved = false;      // (mapFor() corrects this kind itself)
+  }
+  // Twice as fast? Two clues are needed: many hits fall between the 16ths, and the hits
+  // as a whole sit more neatly on a grid that's twice as fine. (A shuffle can show one of them, not both.)
+  const neat = n => { let x = 0, y = 0; for (const h of drums) { const a = 2 * Math.PI * n * grid.beatAt(h.t); x += Math.cos(a); y += Math.sin(a); } return { v: Math.hypot(x, y) / drums.length, turn: Math.atan2(y, x) / (2 * Math.PI) }; };
+  const now = neat(4), finer = neat(8);
+  let on = 0, between = 0;
+  for (const h of drums) { const x = grid.beatAt(h.t) * 8 - 2 * now.turn, k = Math.round(x); if (Math.abs(x - k) < 0.25) { on++; if (k % 2) between++; } }
+  if (base.bpm <= 150 && between / on > 0.25 && finer.v > now.v) { base = fitSteady(hits, { bpm: base.bpm * 2, offset: song.offset || 0 }); moved = true; }
+  return moved ? { bpm: base.bpm, offset: base.offset } : null;
 }
 
 /**
@@ -270,7 +281,7 @@ function fitSteady(hits, { bpm, offset }) {
   for (let b = bpm * 0.995; b <= bpm * 1.005; b += 0.01) { const c = clock(hits, b); if (c.v > best.v) best = { ...c, b }; }
   // Keep beat 1 where it was, moved onto the nearest 16th.
   const step = 15 / best.b, k = Math.round(offset / step - best.turn);
-  return { bpm: Math.round(best.b * 100) / 100, offset: Math.max(0, Math.round((k + best.turn) * step * 1000) / 1000) };
+  return { bpm: Math.round(best.b * 100) / 100, offset: Math.max(0, Math.round((k + best.turn) * step * 1000) / 1000), v: best.v };
 }
 // The clock-face average of neatness() below, for a fixed tempo. v: how long it is, turn: where in a 16th it points.
 function clock(hits, bpm) {
@@ -293,7 +304,7 @@ function isSteady(hits, { bpm }) {
   const pieces = new Map(); for (const h of hits) { const k = Math.floor(h.t / 10); if (!pieces.has(k)) pieces.set(k, []); pieces.get(k).push(h); }
   let n = 0, sum = 0;
   for (const p of pieces.values()) if (p.length >= 20) { n += p.length; sum += clock(p, bpm).v * p.length; }
-  return n > 0 && pieces.size >= 6 && clock(hits, bpm).v > 0.6 * sum / n;
+  return n > 0 && pieces.size >= 3 && clock(hits, bpm).v > 0.6 * sum / n;
 }
 
 /**

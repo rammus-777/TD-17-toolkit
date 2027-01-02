@@ -49,13 +49,17 @@ const BROAD = [0, 1, 1, 3, 3, 3, 2, 2, 2, 4, 4, 4, 1];
    those recordings and on made-up metal drum parts together, so that metal
    gains without the other music losing. */
 export const DRUM_SETS = [
-  { of: [0], min: 0.36, peak: 0.40, run: 0.10 },        // kick
-  { of: [1, 12, 2], min: 0.24, peak: 0.40, run: 0.10 }, // snare, rimshot, side stick
+  { of: [0], min: 0.36, peak: 0.45, run: 0.10 },        // kick
+  { of: [1, 12, 2], min: 0.24, peak: 0.35, run: 0.10 }, // snare, rimshot, side stick
   { of: [3, 4, 5], min: 0.32, peak: 0.40 },             // hi-hat: closed, open, pedal
-  { of: [6, 7, 8], min: 0.40, peak: 0.40 },             // toms
-  { of: [9], min: 0.28, peak: 0.25 },                   // crash
+  { of: [6, 7, 8], min: 0.40, peak: 0.50, run: 0.30 },  // toms
+  { of: [9], min: 0.28, peak: 0.30 },                   // crash
   { of: [10, 11], min: 0.28, peak: 0.35 }               // ride, ride bell
 ];
+/* Congas and bongos sound like faint toms and kicks to the drum models, so in a song with
+   percussion the second rule would write many that nobody played. There it's
+   left out for toms, and stricter for the kick. */
+export const DRUM_SETS_PERC = DRUM_SETS.map(s => s.of[0] === 6 ? { of: s.of, min: s.min } : s.of[0] === 0 ? { of: s.of, min: s.min, peak: 0.5 } : s);
 // How much to trust each drum when choosing between them (1 unless listed).
 // The model calls out the ride bell too often, so it needs a stronger case.
 export const TRUST = { 11: 0.75 };
@@ -310,8 +314,8 @@ export function pickPeaks(act, threshold) {
  * Each new one then hardly stands out, and in a test blast beat only 1 kick
  * in 6 survived, although the model had heard nearly all of them.
  *
- * So here a hit is a hill with a DIP on both sides: the curve must fall to half
- * its height or less, within 50 ms, before and after. That works at any speed.
+ * So here a hit is a hill with a DIP on both sides: the curve must fall to two thirds
+ * of its height or less, within 50 ms, before and after. That works at any speed.
  *   peak  how high the hill must be (0…1)
  *   run   a lower height that's enough in the middle of a run: with at
  *         least three sure hits within 0.2 s, on both sides of it. A drummer's feet
@@ -324,7 +328,7 @@ export function fastPeaks(act, found, peak, run = null) {
   const hill = i => {
     if (act[i] < act[i - 1] || act[i] <= act[i + 1]) return false;
     for (let k = Math.max(0, i - NEAR + 1); k <= Math.min(n - 1, i + NEAR - 1); k++) if (act[k] > act[i]) return false;
-    return Math.max(lowest(i - DIP, i - 1), lowest(i + 1, i + DIP)) <= act[i] / 2;
+    return Math.max(lowest(i - DIP, i - 1), lowest(i + 1, i + DIP)) <= 0.65 * act[i];
   };
   // Every hill high enough to matter that isn't (right next to) a hit we already have.
   const taken = new Uint8Array(n), hits = new Uint8Array(n);
