@@ -18,7 +18,7 @@
    ===================================================================== */
 
 // BEGIN FILES (written by tools/update_sw.py, don't edit by hand)
-const VERSION = '0d81d89ba620';
+const VERSION = '04485cf9b858';
 const FILES = [
   "./",
   "index.html",
@@ -43,6 +43,10 @@ const FILES = [
   "js/core/zip.js",
   "js/main.js",
   "js/modules/data/view.js",
+  "js/modules/finder/catalog.js",
+  "js/modules/finder/detect.js",
+  "js/modules/finder/library.js",
+  "js/modules/finder/panel.js",
   "js/modules/home/view.js",
   "js/modules/log/view.js",
   "js/modules/rhythm/view.js",

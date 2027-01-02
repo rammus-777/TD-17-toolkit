@@ -24,6 +24,7 @@ import { renderPattern } from '../../core/render.js';
 import { store, esc, save } from '../../core/storage.js';
 import { toDisplay, fromDisplay, unitFor } from '../../core/metronome.js';
 import { makePlayer, logPanel, bestClean, bestText } from '../../core/practice.js';
+import { songList } from '../finder/library.js';
 import { FootDiagram, kickGap, POSE_TEXT } from './feet.js';
 
 let el, app, player, log, ro, raf, cur, variant, parsed, noteEls = [];
@@ -39,7 +40,7 @@ const searchUrl = (site, q) => site === 'yt'
 
 export default {
   id: 'techniques', title: 'Techniques',
-  mount(root, a) {
+  mount(root, a, rest = []) {
     el = root; app = a;
     player = makePlayer(app, { onState: syncPlay });
     el.innerHTML = `
@@ -50,10 +51,12 @@ export default {
       </div>`;
     el.querySelector('#tList').onclick = e => { const b = e.target.closest('button[data-id]'); if (b) open(b.dataset.id); };
     el.querySelector('#tNew').onclick = () => editor(null);
-    open(store.ui('technique') || 'blast-beats');
+    open(rest[0] || store.ui('technique') || 'blast-beats', rest[1]);
     window.addEventListener('kitchange', onKit);
     loop();
   },
+  // #techniques/blast-beats/bomb opens that variant (links from a song).
+  route(rest = []) { if (rest[0]) open(rest[0], rest[1]); },
   unmount() { window.removeEventListener('kitchange', onKit); player.dispose(); log?.dispose(); ro?.disconnect(); cancelAnimationFrame(raf); }
 };
 
@@ -99,6 +102,7 @@ function open(id, variantId) {
           <p class="hint" id="tGap"></p></div></div></section>` : ''}
     <section class="ladder"><h2>Speed ladder</h2><p class="hint">Tap a rung to set the tempo. A rung is cleared when you log it as Clean or Effortless.</p><div id="tRungs" class="rungs"></div></section>
     <section class="logit" id="tLog"></section>
+    <section id="tSongs"></section>
     ${cur.tips?.length ? `<section><h2>Tips</h2><ul class="tips">${cur.tips.map(t => `<li>${esc(t)}</li>`).join('')}</ul></section>` : ''}
     <section class="refs"><h2>Learn more</h2>
       ${srcs.length ? `<ul>${srcs.map(s => `<li><a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.label)}</a></li>`).join('')}</ul>` : '<p class="hint">No sources added.</p>'}
@@ -129,6 +133,8 @@ function open(id, variantId) {
   }
   log?.dispose();
   log = logPanel(q('tLog'), app, () => ({ item: itemKey(), name: `${cur.name}: ${variant.name}`, meter: variant.meter }), drawProgress);
+
+  songList(q('tSongs'), itemKey());
 
   parsed = parseKit(variant, kitOf());
   diagram = variant.foot ? new FootDiagram(q('tFoot'), variant.foot, parsed) : null;

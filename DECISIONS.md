@@ -3,6 +3,47 @@
 Plain-language reasons behind the Toolkit's design, newest first.
 When something changes, add an entry rather than editing an old one.
 
+## January 2027: Finding techniques in songs
+
+The Toolkit now looks through a transcribed song or a scanned chart for blast
+beats, double bass, gallops, rolls, rudiments, polyrhythms and your own
+techniques, and the practice screens show which of your songs contain them.
+
+**It reads the notes, not the sound.** Everything is worked out from the
+drum part (`modules/finder/detect.js`), so the same rules serve recordings and
+charts, and correcting a note corrects the answer.
+
+**Three levels of certainty.** Notes don't show hands or feet. A bomb blast
+is defined by which drums sound together, so the notes settle it ("Clear"). A gravity
+blast is about how the stick moves. What the notes can show is one hand
+playing more strokes than a hand normally can while the other is on a cymbal
+("Likely"). A paradiddle sounds the same as single strokes with the same accents
+("Could be"), unless a chart prints the sticking. Swivel, heel-toe and slide
+can't be told apart at all, so the app only says which passages suit them.
+
+**Speed is measured in strokes per second.** Tempo detection is often off by
+a factor of two, and then 16ths look like 8ths. Strokes per second don't change.
+
+**Where the limits come from.** Blasts are usually called that from 16ths at
+180 BPM (https://en.wikipedia.org/wiki/Blast_beat). Slower ones are shown, and
+called slow. The fastest single strokes on record are 1,334 a minute with two hands, about 11 a
+second each (https://www.guinnessworldrecords.com/world-records/632413-most-single-stroke-roll-drumbeats-in-a-minute-using-drumsticks),
+so a one-handed stream faster than that is called a likely gravity blast. The limits for
+double bass (7.5 a second, 8 in a row) and rolls (10 a second) are our own choice.
+
+**How it was tested.** On made-up parts from the app's own patterns at 160 to 240
+BPM, with 8% of the notes removed and the timing roughened, it found 82 to 99% of each blast
+beat and of straight 16ths on the kick, at the right speed. Gallops and triplets fell
+off at high speed (31% and 16% at 240). With 15% removed everything got patchier, gravity blasts most.
+On 814 minutes of human drumming in rock, funk, jazz and other styles without metal
+(Groove MIDI Dataset, Google Magenta, CC BY 4.0) it reported a blast twice, 4 seconds
+in all, and double bass once.
+Nobody has checked those recordings for real blasts, so even these may be right.
+
+**Not done yet:** a comparison with a metal recording whose techniques are known.
+Very fast playing is also where the transcriber loses the most notes.
+Flams and drags aren't transcribed from recordings, so they're only found in charts.
+
 ## January 2027: The Scanner
 
 **Everything runs in the browser.** Photos never leave your device, and it

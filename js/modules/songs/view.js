@@ -29,6 +29,8 @@ import { separate, modelReady, hasWebGPU, STEMS, STEM_NAMES, MODEL_MB, MODEL_URL
 import { searchRecording, sortResults, KIND_NAMES, SORTS } from './lookup.js';
 import * as spotify from './spotify.js';
 import { DrumPanel } from './drumedit.js';
+import { FinderPanel } from '../finder/panel.js';
+import { refresh as refreshFinds, itemsInSongs } from '../finder/library.js';
 
 export const STATUS = [
   ['wishlist', 'Want to learn'], ['learning', 'Learning'], ['practicing', 'Practicing'],
@@ -92,8 +94,11 @@ async function showList() {
   leaveSong();
   const filter = store.ui('songFilter') || 'all';
   const term = (store.ui('songSearch') || '').toLowerCase();
+  // Only songs that contain one technique? (A choice that no longer exists shows everything.)
+  const inSongs = itemsInSongs(), uses = inSongs.some(([k]) => k === store.ui('songUses')) ? store.ui('songUses') : '';
   const list = songs()
     .filter(s => filter === 'all' || s.status === filter)
+    .filter(s => !uses || s.found?.items[uses] && s.found.items[uses].sure !== 'maybe')
     .filter(s => !term || `${s.title} ${s.artist}`.toLowerCase().includes(term))
     .sort((x, y) => (lastPlayed(y) || y.updated || 0) - (lastPlayed(x) || x.updated || 0));
   el.innerHTML = `
@@ -110,6 +115,7 @@ async function showList() {
       <div class="trow filters">
         <input id="sSearch" type="search" placeholder="Search your songs" value="${esc(store.ui('songSearch') || '')}" aria-label="Search songs">
         <div class="chips" id="sFilter">${[['all', 'All'], ...STATUS].map(([k, n]) => `<button data-f="${k}" aria-pressed="${k === filter}">${n}</button>`).join('')}</div>
+        ${inSongs.length ? `<label>With <select id="sUses"><option value="">any technique</option>${[...new Set(inSongs.map(x => x[1].group))].map(g => `<optgroup label="${esc(g)}">${inSongs.filter(x => x[1].group === g).map(([k, it, n]) => `<option value="${esc(k)}" ${k === uses ? 'selected' : ''}>${esc(it.name)} (${n})</option>`).join('')}</optgroup>`).join('')}</select></label>` : ''}
       </div>
       ${list.length ? `<ul class="songlist">${list.map(s => {
         const lp = lastPlayed(s);
@@ -133,6 +139,10 @@ async function showList() {
   };
   q('#sSearch').oninput = e => { store.ui('songSearch', e.target.value); showListSoon(); };
   q('#sFilter').onclick = e => { const b = e.target.closest('button'); if (b) { store.ui('songFilter', b.dataset.f); showList(); } };
+  const us = q('#sUses'); if (us) us.onchange = e => { store.ui('songUses', e.target.value); showList(); };
+  if (uses) for (const a of el.querySelectorAll('.songlist a')) a.addEventListener('click', () => store.ui('findOpen', uses));   // open it at that technique
+  // Songs transcribed before the finder existed: look through them now, then show the choice.
+  refreshFinds().then(() => { if (!song && q('#sFilter') && !us && itemsInSongs().length) showList(); });
   const u = await media.usage();
   if (u?.usage && q('#sUsage')) q('#sUsage').textContent = `Audio and files stored in this browser: ${fmtBytes(u.usage)}${u.quota ? ` of about ${fmtBytes(u.quota)} available` : ''}.`;
 }
@@ -265,6 +275,8 @@ async function practiceTab(s) {
 
     <section class="drums" id="sDrums"></section>
 
+    <section class="finder" id="sFinder" hidden></section>
+
     <section class="tempo">
       <h2>Tempo and beats</h2>
       <div class="trow">
@@ -327,7 +339,13 @@ async function practiceTab(s) {
       q('#sPlay').disabled = false; syncPlay(); tick();
     } else await loadAudio(s, key);
     if (song === s && q('#sDrums')) {
-      drums = new DrumPanel(q('#sDrums'), { song: s, app, player, onChange: what => {
+      // What's in the drum part: blast beats, double bass, what you practice … (modules/finder).
+      const finder = new FinderPanel(q('#sFinder'), { song: s, go: (a, b) => {
+        const g = beatInfo(s).grid, t = Math.max(0, g.secAt(a));
+        setLoop(s, t, g.secAt(b), true); player.seek(t); drums.showBeats(a);
+        q('#sDrums').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      } });
+      drums = new DrumPanel(q('#sDrums'), { song: s, app, player, onScore: sc => finder.setScore(sc), onChange: what => {
         touch(s);
         if (what === 'tempo') {         // the transcriber found the tempo: show it everywhere
           q('#sBpm').value = s.bpm; showTempo(s);

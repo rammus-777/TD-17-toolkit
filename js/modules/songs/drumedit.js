@@ -52,7 +52,8 @@ const LATIN_READY = true;
 export class DrumPanel {
   /** box: the panel's element. ctx: { song, app, player, onChange(), wave }
       For a scanned chart (modules/scanner): scan: true, `song` is the chart, `player`
-      a ChartPlayer, and onDraw(from, to) is told which bars are showing. */
+      a ChartPlayer, and onDraw(from, to) is told which bars are showing.
+      onScore(score), if given, hears about every new or changed drum part. */
   constructor(box, ctx) {
     Object.assign(this, ctx);
     this.box = box;
@@ -95,7 +96,7 @@ export class DrumPanel {
     }
     this.layer.score = this.score;
     if (this.score?.notes.some(n => INSTRUMENTS[n.s]?.perc)) loadPercussion();
-    this.render();
+    this.render(); this.onScore?.(this.score);
   }
 
   get layer() { return this.app.score; }
@@ -106,7 +107,7 @@ export class DrumPanel {
       if (!this.score) return;
       media.put(this.key, this.score).catch(() => {});
       this.song.drums = { notes: this.score.notes.length, made: this.score.made, edited: Date.now() };
-      this.onChange?.();
+      this.onChange?.(); this.onScore?.(this.score);
     }, 400);
   }
 
@@ -140,6 +141,13 @@ export class DrumPanel {
       this.layer.on = true; p.wantClock = true; p.setMuted(true);
     }
     p.play();
+  }
+
+  /** Show the bars from beat a to beat b, and stay there. */
+  showBeats(a) {
+    this.follow = false; this.page = Math.floor(a / this.bpb() + 1e-6);
+    const f = this.box.querySelector('#dFollow'); if (f) f.checked = false;
+    this.draw();
   }
 
   /** (Scanned charts) Repeat the bars on screen. They stay put while they loop. */
@@ -268,7 +276,7 @@ export class DrumPanel {
     $('dRedo').onclick = () => this.confirm($('dRedo'), 'Tap again: replaces the whole transcription, edits included', () => this.transcribe(false));
     const rl = $('dRedoLoop'); if (rl) rl.onclick = () => this.confirm(rl, 'Tap again: replaces the notes in the loop', () => this.transcribe(true));
     $('dDel').onclick = () => this.confirm($('dDel'), 'Tap again to delete it', async () => {
-      await media.del(this.key); this.score = null; this.layer.score = null; this.song.drums = null; this.onChange?.(); this.render();
+      await media.del(this.key); this.score = null; this.layer.score = null; this.song.drums = null; this.onChange?.(); this.render(); this.onScore?.(null);
     });
     $('dPrev').onclick = () => { this.follow = false; $('dFollow').checked = false; this.page -= this.barsShown(); this.draw(); };
     $('dNext').onclick = () => { this.follow = false; $('dFollow').checked = false; this.page += this.barsShown(); this.draw(); };
