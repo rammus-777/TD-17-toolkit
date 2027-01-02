@@ -48,9 +48,9 @@ because nothing on the page says which instrument it is.
 
 **Training on made-up blasts was tried, and not used.** Two versions of the drum model were trained further on
 made-up metal played by two sampled kits. On test clips with a third kit, gravity blasts at 213 and
-226 BPM went from about half or a third right to three quarters or more. On the real songs, though, both versions
-added doubtful hits: the first wrote snares on clicky kicks, and the second wrote 150 to 300
-extra crashes a song, most without the jump in high pitches a real crash makes. The first also lost a third
+226 BPM went from scores of 0.58 and 0.34 to about 0.76 (1 is perfect). On the real songs, though, both versions
+added doubtful hits: the first wrote snares on clicky kicks, and the second wrote 170 to 300
+extra cymbals on each of four songs, most without the jump in high pitches a real crash makes. The first also lost a third
 of the ghost notes on the funk chart. Made-up clips alone aren't enough to judge by. It probably takes real
 metal recordings with a known drum part.
 
