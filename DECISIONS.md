@@ -3,6 +3,12 @@
 Plain-language reasons behind the Toolkit's design, newest first.
 When something changes, add an entry rather than editing an old one.
 
+## January 2027: Spoken sticking taken out again
+
+After trying it, Ram found the voice far more distracting than helpful, so it's gone: the checkbox, the code and the sound files. The entry below
+stays as a record. If the idea ever comes back, everything is in pull request 22
+(https://github.com/rammus-777/TD-17-toolkit/pull/22).
+
 ## January 2027: Spoken sticking in Rudiments
 
 **A voice says each stroke:** "right", "left", "right flam", "left drag", and "buzz", "malf", "backstick" or "sweep" where a
