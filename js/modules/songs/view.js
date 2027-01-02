@@ -21,6 +21,8 @@ import { store, esc, fmtDay, save } from '../../core/storage.js';
 import { media, packPCM, unpackPCM, newId, fmtBytes } from '../../core/media.js';
 import { decodeFile, wavBlob, saveBlob, fileName, fmtTime, RATE } from '../../core/audiofile.js';
 import { detectTempo } from '../../core/bpm.js';
+import { Grid, mapFor, setOne, shiftMap } from '../../core/tempomap.js';
+import { INSTRUMENTS } from '../../core/kit.js';
 import { logPanel, RATINGS } from '../../core/practice.js';
 import { SongPlayer, MIN_RATE, MAX_RATE } from './player.js';
 import { Wave, peaksOf } from './wave.js';
@@ -191,7 +193,10 @@ function openSong(s, t) {
 function beatInfo(s) {
   if (!s.bpm) return null;
   const [n, d] = s.meter || [4, 4];
-  return { bpm: s.bpm, offset: s.offset || 0, meter: [n, d], beatsPerBar: n * 4 / d };
+  // `grid` turns seconds into beats and back. s.tempoMap is there only for a
+  // song whose band speeds up and slows down (see core/tempomap.js).
+  return { bpm: s.bpm, offset: s.offset || 0, meter: [n, d], beatsPerBar: n * 4 / d, map: s.tempoMap || null,
+    grid: new Grid({ bpm: s.bpm, offset: s.offset || 0, map: s.tempoMap }) };
 }
 
 async function practiceTab(s) {
@@ -276,6 +281,8 @@ async function practiceTab(s) {
         <button id="sDownbeat">Beat 1 is here (at the playhead)</button>
         <button id="sEarlier" aria-label="Beats 10 ms earlier">◀ 10 ms</button><button id="sLater" aria-label="Beats 10 ms later">10 ms ▶</button>
       </div>
+      <label class="chk" id="sFollowBox" hidden><input type="checkbox" id="sFollow"> Follow the band as it speeds up and slows down</label>
+      <p class="hint" id="sFollowHint" hidden></p>
       <p class="hint">Turn the click on and listen: if it drifts or sits between beats, nudge it, tap again, or use ÷2 / ×2.</p>
     </section>
 
@@ -324,7 +331,7 @@ async function practiceTab(s) {
       drums = new DrumPanel(q('#sDrums'), { song: s, app, player, onChange: what => {
         touch(s);
         if (what === 'tempo') {         // the transcriber found the tempo: show it everywhere
-          q('#sBpm').value = s.bpm; q('#sBpmSrc').textContent = `${s.bpm} BPM, ${s.bpmSource}.`;
+          q('#sBpm').value = s.bpm; showTempo(s);
           wave.beat = beatInfo(s); wave.draw(); showRate(s); showClickHint(s); showLoop(s);
         }
       } });
@@ -432,8 +439,8 @@ function showClickHint(s) {
 /* ---- loops ---- */
 function snap(s, sec) {
   if (!s.bpm || store.ui('songSnap') === false) return Math.max(0, sec);
-  const bs = 60 / s.bpm, off = s.offset || 0;
-  return Math.max(0, off + Math.round((sec - off) / bs) * bs);
+  const g = beatInfo(s).grid;
+  return Math.max(0, g.secAt(Math.round(g.beatAt(sec))));
 }
 function setLoop(s, a, b, on) {
   a = Math.max(0, a); b = Math.min(player.duration || s.audio?.duration || b, b);
@@ -446,7 +453,7 @@ function setLoop(s, a, b, on) {
 function showLoop(s) {
   const { on, a, b } = player.loop;
   q('#sLoopOn').checked = on;
-  const bars = s.bpm && b > a ? (b - a) * s.bpm / 60 / beatInfo(s).beatsPerBar : 0;
+  const beat = beatInfo(s), bars = beat && b > a ? (beat.grid.beatAt(b) - beat.grid.beatAt(a)) / beat.beatsPerBar : 0;
   q('#sLoopText').textContent = b > a ? `${fmtTime(a)} – ${fmtTime(b)}${bars ? ` · ${Math.round(bars * 100) / 100} bars` : ''}` : 'Drag across the waveform, or use the buttons while it plays.';
 }
 
@@ -665,11 +672,21 @@ async function addStemFiles(s, files) {
 }
 
 /* ---- tempo ---- */
+/** What we know about the song's tempo, in words. */
+function showTempo(s) {
+  const src = q('#sBpmSrc'); if (!src) return;
+  const m = s.tempoMap;
+  src.textContent = !s.bpm ? 'Unknown. Type it, tap along, or detect it from the audio.'
+    : m ? (m.low < m.high ? `The band moves between ${m.low} and ${m.high} BPM (${s.bpm} on average), and the beats follow it.` : `The beats follow the band, which stays close to ${s.bpm} BPM.`)
+    : `${s.bpm} BPM, ${s.bpmSource || 'entered'}${s.offset ? ` · beat 1 at ${s.offset.toFixed(3)} s` : ''}.`;
+  // Following needs to know where the drum hits are, so it's offered once the drums are written out.
+  const can = !!s.bpm && !!(m || s.drums);
+  q('#sFollowBox').hidden = q('#sFollowHint').hidden = !can;
+  q('#sFollow').checked = !!m;
+  q('#sFollowHint').textContent = m ? 'Typing, tapping or detecting a tempo goes back to one fixed tempo.' : 'For songs played without a click, where a fixed tempo drifts away from the music. It uses the drum transcription to find every beat.';
+}
 function setupTempo(s) {
-  const showSrc = () => {
-    const src = q('#sBpmSrc'); if (!src) return;
-    src.textContent = s.bpm ? `${s.bpm} BPM, ${s.bpmSource || 'entered'}${s.offset ? ` · beat 1 at ${s.offset.toFixed(3)} s` : ''}.` : 'Unknown. Type it, tap along, or detect it from the audio.';
-  };
+  const showSrc = () => showTempo(s);
   const changed = () => {
     touch(s); showSrc();
     if (player) { player.beat = beatInfo(s); if (!s.bpm) player.click = false; }
@@ -680,6 +697,7 @@ function setupTempo(s) {
   };
   const setBpm = (v, src) => {
     s.bpm = v ? Math.round(v * 10) / 10 : null; s.bpmSource = src;
+    delete s.tempoMap;                   // a tempo you choose is a fixed one
     q('#sBpm').value = s.bpm || '';
     q('#sBpmSave').disabled = true;
     changed();
@@ -734,13 +752,32 @@ function setupTempo(s) {
   };
   q('#sDownbeat').onclick = () => {
     if (!s.bpm) { q('#sBpmSrc').textContent = 'Set the BPM first.'; return; }
+    s.oneSet = true;                     // you've said where beat 1 is: transcribing keeps it
+    if (s.tempoMap) {
+      s.tempoMap = setOne(s.tempoMap, player?.position() || 0, beatInfo(s).beatsPerBar);
+      s.offset = Math.round(beatInfo(s).grid.secAt(0) * 1000) / 1000;
+      changed(); return;
+    }
     const bar = 60 / s.bpm * beatInfo(s).beatsPerBar;
     s.offset = Math.round((((player?.position() || 0) % bar) + bar) % bar * 1000) / 1000;
     changed();
   };
-  const nudge = d => { if (!s.bpm) return; s.offset = Math.round(((s.offset || 0) + d) * 1000) / 1000; changed(); };
+  const nudge = d => { if (!s.bpm) return; s.offset = Math.round(((s.offset || 0) + d) * 1000) / 1000; if (s.tempoMap) s.tempoMap = shiftMap(s.tempoMap, d); changed(); };
   q('#sEarlier').onclick = () => nudge(-0.01);
   q('#sLater').onclick = () => nudge(0.01);
+  q('#sFollow').onchange = async e => {
+    const on = e.target.checked; s.fixedTempo = !on;       // remembered, so transcribing again respects it
+    if (!on) delete s.tempoMap;
+    else {
+      const score = await media.get(`${s.id}:drums`);
+      // Only hits that were really heard: filled-in ghost notes are placed on the beats, so they'd prove nothing.
+      const hits = (score?.notes || []).filter(n => !n.pooled && !INSTRUMENTS[n.s]?.perc).sort((a, b) => a.t - b.t);
+      const map = mapFor(hits, s, player?.duration || s.audio?.duration || 0, s.offset || 0, true);
+      if (!map) { e.target.checked = false; q('#sFollowHint').textContent = 'There are too few drum hits in this song to follow.'; return; }
+      s.tempoMap = map; s.offset = Math.round(beatInfo(s).grid.secAt(0) * 1000) / 1000;
+    }
+    changed();
+  };
   showSrc();
 }
 
@@ -878,7 +915,7 @@ function aboutTab(s) {
     else if (k === 'bpm') {
       const n = parseFloat(v.replace(',', '.'));
       s.bpm = n >= 20 && n <= 400 ? Math.round(n * 10) / 10 : null;
-      s.bpmSource = s.bpm ? 'entered' : null;
+      s.bpmSource = s.bpm ? 'entered' : null; delete s.tempoMap;
       inp.value = s.bpm || '';
     }
     else s[k] = v;

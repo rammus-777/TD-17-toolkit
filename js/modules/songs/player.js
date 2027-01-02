@@ -44,7 +44,7 @@ export class SongPlayer extends EventTarget {
     this.playing = false; this.pausedAt = 0;
     this.anchor = { out: 0, in: 0 };          // "at audio time `out`, the song was at `in` seconds"
     this.loop = { on: false, a: 0, b: 0 };
-    this.beat = null;                         // { bpm, offset, beatsPerBar, meter } when the song's tempo is known
+    this.beat = null;                         // { bpm, offset, beatsPerBar, meter, grid } when the song's tempo is known
     this.click = false; this.countIn = false;
     this.wantClock = false;                   // something else follows the song's beats (a transcription playing along)
     this.startedClock = false;
@@ -106,7 +106,9 @@ export class SongPlayer extends EventTarget {
     return p;
   }
 
-  beatOf(sec) { return this.beat ? (sec - this.beat.offset) * this.beat.bpm / 60 : 0; }
+  beatOf(sec) { return this.beat ? this.beat.grid.beatAt(sec) : 0; }
+  /** The song's own tempo at a moment (it only varies if the song has a tempo map). */
+  bpmOf(sec) { return this.beat.grid.bpmAt(sec); }
 
   async play(from = this.pausedAt) {
     if (!this.node || this.playing) return;
@@ -117,7 +119,7 @@ export class SongPlayer extends EventTarget {
     // to play, or a transcription playing along. Otherwise the song plays on
     // its own and a running metronome carries on independently.
     const useClock = !!this.beat && (this.click || this.countIn || this.wantClock);
-    const countSec = useClock && this.countIn ? this.beat.beatsPerBar * 60 / (this.beat.bpm * this.rate) : 0;
+    const countSec = useClock && this.countIn ? this.beat.beatsPerBar * 60 / (this.bpmOf(from) * this.rate) : 0;
     const t0 = ctx.currentTime + LEAD + countSec;
     this._applyLoop();
     this.node.schedule({ output: t0, input: from, rate: this.rate, active: true });
@@ -188,9 +190,20 @@ export class SongPlayer extends EventTarget {
   _alignClock(t, sec) {
     const { transport } = this.app;
     this._settingTempo = true;
-    transport.setBpm(this.beat.bpm * this.rate, true);
+    transport.setBpm(this.bpmOf(sec) * this.rate, true);
     this._settingTempo = false;
     transport.align(t, this.beatOf(sec));
+  }
+
+  // The band speeds up and slows down (the song has a tempo map): keep the
+  // shared clock on the song's beats, checking 40 times a second.
+  _followBand(now) {
+    const { transport } = this.app, { out } = this.anchor;
+    // Before `out` (a count-in, or the moment before a loop repeats) we count toward the spot where the song comes in.
+    const t = Math.max(now, out), sec = now < out ? this.anchor.in : this.position(now);
+    if (transport.steer(t, this.beatOf(sec), this.bpmOf(sec) * this.rate)) {
+      this._settingTempo = true; transport.dispatchEvent(new Event('tempo')); this._settingTempo = false;
+    }
   }
 
   _stopClock() {
@@ -205,7 +218,7 @@ export class SongPlayer extends EventTarget {
   // follow it by changing the song's speed.
   _tempoFromBar() {
     if (this._settingTempo || !this.playing || !this.beat || !this.usedClock || !this.app.transport.running) return;
-    this.setRate(this.app.transport.bpm / this.beat.bpm);
+    this.setRate(this.app.transport.bpm / this.bpmOf(this.position()));
   }
 
   /* ---------- loops and the end of the song ---------- */
@@ -228,7 +241,7 @@ export class SongPlayer extends EventTarget {
     if (now + 0.15 >= this.nextWrap) {
       const { a, b } = this.loop, tw = this.nextWrap;
       if (this.beat && this.usedClock) {
-        const beats = (b - a) * this.beat.bpm / 60;
+        const beats = this.beatOf(b) - this.beatOf(a);
         if (Math.abs(beats - Math.round(beats)) < 0.02) this.app.transport.relabel(Math.round(beats));
         else this.app.transport.align(tw, this.beatOf(a));
       }
@@ -236,6 +249,7 @@ export class SongPlayer extends EventTarget {
       this._planWrap();
       this.dispatchEvent(new Event('wrap'));
     }
+    if (this.beat?.grid.map && this.usedClock) this._followBand(now);
     if (!this.loop.on && this.position(now) >= this.duration) {
       this.pause(); this.pausedAt = 0;
       this.dispatchEvent(new Event('ended'));

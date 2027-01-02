@@ -7,6 +7,8 @@
 
      score = {
        bpm, offset, meter    the song's beat grid when it was made
+       map                   when each beat happens, if the band's tempo
+                             drifts (see core/tempomap.js); otherwise absent
        feel: { 12: 3, … }    per beat: how it's divided (see FEELS);
                              a beat not listed is in 16ths (4)
        notes: [{
@@ -21,7 +23,10 @@
          d       'accent' | 'ghost' | undefined
          ring    cymbals: undefined = let it ring, or a number of beats
                  after which it's choked
+         pooled  true = a ghost note filled in by comparing repeated bars
+                 (see ghosts.js), not one heard outright
        }]
+       spare: [notes]        filled-in ghost notes you've switched off
      }
 
    WHY SNAP PER BEAT
@@ -32,6 +37,7 @@
    ===================================================================== */
 
 import { INSTRUMENTS, ALL_SOUNDS } from '../../core/kit.js';
+import { Grid } from '../../core/tempomap.js';
 
 /* How a beat can be divided. `cost` is a small penalty that keeps the
    snapping on simpler divisions unless the hits really need a finer one. */
@@ -47,8 +53,15 @@ const r6 = x => Math.round(x * 1e6) / 1e6;
 
 export const beatsPerBar = meter => meter[0] * 4 / meter[1];
 export const feelOf = (score, k) => score.feel[k] || 4;
-export const beatOfSec = (score, sec) => (sec - score.offset) * score.bpm / 60;
-export const secOfBeat = (score, b) => score.offset + b * 60 / score.bpm;
+// Seconds ↔ beats. The Grid is kept beside the score, not in it, so it isn't saved.
+const grids = new WeakMap();
+export function gridOf(score) {
+  let g = grids.get(score);
+  if (!g || g.bpm !== score.bpm || g.offset !== score.offset || g.map !== (score.map || null)) grids.set(score, g = new Grid(score));
+  return g;
+}
+export const beatOfSec = (score, sec) => gridOf(score).beatAt(sec);
+export const secOfBeat = (score, b) => gridOf(score).secAt(b);
 
 /* =====================================================================
    FROM HITS TO A SCORE
@@ -59,8 +72,9 @@ export const secOfBeat = (score, b) => score.offset + b * 60 / score.bpm;
  * Each hit: { t: seconds, s: sound, vel: how hard (the model's guess, 0–1),
  * loud: how loud the recording is at that moment }.
  */
-export function fromHits(hits, { bpm, offset, meter }) {
+export function fromHits(hits, { bpm, offset, meter, map }) {
   const score = { v: 1, bpm, offset, meter: meter || [4, 4], feel: {}, notes: [], made: Date.now() };
+  if (map) score.map = map;
   /* Accents and ghost notes are relative: a ghost note is quiet compared
      with THIS song's usual snare hit, not with some fixed level. So find
      each sound's middle (median) hardness first. Snare and rimshot share
@@ -73,10 +87,15 @@ export function fromHits(hits, { bpm, offset, meter }) {
   const family = s => s === 'rimshot' ? 'snare' : s;
   const all = {}, mid = {};
   const hard = h => family(h.s) === 'snare' ? h.vel * Math.sqrt(h.loud) : h.vel;
-  for (const h of hits) (all[family(h.s)] ||= []).push(hard(h));
+  for (const h of hits) if (!h.pooled) (all[family(h.s)] ||= []).push(hard(h));
   for (const k in all) { const l = all[k].sort((x, y) => x - y); mid[k] = l[Math.floor(l.length / 2)]; }
   let id = 1;
   for (const h of hits) {
+    if (h.pooled) {                       // filled in from repeats: a ghost note by definition
+      const p = r6(beatOfSec(score, h.t));
+      score.notes.push({ id: id++, s: h.s, t: h.t, p, b: p, v: 0.3, d: 'ghost', pooled: true });
+      continue;
+    }
     const rel = hard(h) / mid[family(h.s)];
     const p = r6(beatOfSec(score, h.t));
     score.notes.push({
@@ -155,9 +174,10 @@ function dedupe(score) {
 }
 
 /** The song's tempo or first beat changed: put every note back where it was heard, on the new grid. */
-export function regrid(score, { bpm, offset, meter }) {
+export function regrid(score, { bpm, offset, meter, map }) {
   Object.assign(score, { bpm, offset, meter: meter || score.meter });
-  for (const n of score.notes) n.p = r6(beatOfSec(score, n.t));
+  if (map) score.map = map; else delete score.map;
+  for (const n of [...score.notes, ...(score.spare || [])]) n.p = r6(beatOfSec(score, n.t));
   snapAll(score);
 }
 
@@ -202,6 +222,13 @@ export function add(score, s, b) {
   score.notes.push(n);
   dedupe(score);
   return n.id;
+}
+
+/** Switch the filled-in ghost notes (see ghosts.js) off or back on. */
+export function setPooled(score, on) {
+  if (on) { for (const n of score.spare || []) n.b = snap(n.p, beatIndex(n.p), feelOf(score, beatIndex(n.p))); score.notes.push(...(score.spare || [])); delete score.spare; }
+  else { score.spare = score.notes.filter(n => n.pooled); score.notes = score.notes.filter(n => !n.pooled); }
+  dedupe(score);
 }
 
 /** Ids of every note of one sound, optionally only between two beats. */
@@ -294,7 +321,7 @@ export function staves(score, fromBar, toBar) {
  */
 export function toMidi(score, name = 'Drums') {
   const PPQ = 480;
-  const lead = score.offset * score.bpm / 60;           // beats before the first downbeat
+  const grid = gridOf(score), lead = -grid.beatAt(0);   // beats before the first downbeat
   const ev = [];
   for (const n of score.notes) {
     const inst = INSTRUMENTS[n.s]; if (!inst) continue;
@@ -303,17 +330,27 @@ export function toMidi(score, name = 'Drums') {
     const len = n.ring != null ? Math.max(1, Math.round(n.ring * PPQ)) : PPQ / 8;
     ev.push([tick, 0x99, inst.midi, vel], [tick + len, 0x89, inst.midi, 0]);
   }
-  ev.sort((a, b) => a[0] - b[0] || (a[1] === 0x89 ? -1 : 1));
   const bytes = [];
   const vlq = x => { const out = [x & 0x7f]; while ((x >>= 7)) out.unshift((x & 0x7f) | 0x80); bytes.push(...out); };
   const meta = (type, data) => { vlq(0); bytes.push(0xff, type); vlq(data.length); bytes.push(...data); };
   meta(0x03, [...new TextEncoder().encode(name)]);
-  const us = Math.round(60e6 / score.bpm);
-  meta(0x51, [(us >> 16) & 255, (us >> 8) & 255, us & 255]);
+  const tempoBytes = beatSec => { const us = Math.round(1e6 * beatSec); return [(us >> 16) & 255, (us >> 8) & 255, us & 255]; };
+  meta(0x51, tempoBytes(grid.secAt(-lead + 1) - grid.secAt(-lead)));
+  // A band that drifts: a new tempo on every beat, so the notes stay with the recording.
+  if (score.map) {
+    const end = score.notes.length ? score.notes[score.notes.length - 1].b + 1 : 0;
+    for (let k = Math.ceil(-lead); k <= end; k++) ev.push([Math.max(0, Math.round((k + lead) * PPQ)), 0x51, tempoBytes(grid.secAt(k + 1) - grid.secAt(k))]);
+  }
   const [num, den] = score.meter;
   meta(0x58, [num, Math.round(Math.log2(den)), 24, 8]);
+  // In time order; at the same moment tempo changes first, then note-offs, then note-ons.
+  const order = { 0x51: 0, 0x89: 1, 0x99: 2 };
+  ev.sort((a, b) => a[0] - b[0] || order[a[1]] - order[b[1]]);
   let last = 0;
-  for (const [tick, status, note, vel] of ev) { vlq(tick - last); last = tick; bytes.push(status, note, vel); }
+  for (const [tick, status, note, vel] of ev) {
+    vlq(tick - last); last = tick;
+    if (status === 0x51) bytes.push(0xff, 0x51, 3, ...note); else bytes.push(status, note, vel);
+  }
   vlq(0); bytes.push(0xff, 0x2f, 0x00);
   const head = [0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 0, 0, 1, (PPQ >> 8) & 255, PPQ & 255];
   const len = bytes.length;

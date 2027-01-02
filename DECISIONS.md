@@ -3,6 +3,38 @@
 Plain-language reasons behind the Toolkit's design, newest first.
 When something changes, add an entry rather than editing an old one.
 
+## January 2027: Following the band, and hearing ghost notes
+
+We compared a transcription with the published chart of a funk song, bar by
+bar. (The chart and the recording are copyrighted, so neither is in this
+repository, and no model was trained on them.) The kicks and backbeats were
+almost perfect, yet only 1 note in 6 was in the right place on the page.
+
+**The beat now follows the band.** The song moved between 104 and 111 BPM,
+so one fixed tempo was almost 5 beats out by bar 75. `core/tempomap.js`
+finds every beat from the drum hits. It tries all ways of placing the beats
+and keeps the one where beats, 8ths and 16ths land on the most hits without
+the tempo jumping around. On this song every bar line came out within 0.03
+of a beat. It's only used when a fixed tempo really drifts away: none of the
+23 steady songs of MDB Drums switched over, so those work as before.
+
+**Ghost notes come from repetition.** The model felt them, but too faintly
+to trust in any single bar: it found 98 of 472. Grooves repeat, so
+`ghosts.js` averages what it felt across similar bars. That finds 401. The
+price is that it writes the groove's ghost notes even in a bar where one was
+left out (about 1 in 8 of the added notes was wrong), so they can be
+switched off with one tap. It's skipped for ride-led and triplet songs, because in
+jazz the soft notes are different in every bar. One swing song in the test
+set still got about 60 wrong ones.
+
+**The result:** the right drum in the right place on the page went from 17%
+to 90% (F-measure). The settings were chosen on this one song, so expect
+less on others.
+
+**Not mistakes, probably:** the app hears rimshots on some backbeats and a
+closing hi-hat after open ones. The chart doesn't write them, but they may
+well be on the recording.
+
 ## January 2027: Trying the Latin listener on a real album
 
 We tested on a mambo album. It has no answer key, so we

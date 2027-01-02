@@ -81,9 +81,18 @@ self.onmessage = async e => {
       const f = Math.round(h.t * 100) * list.length + h.c;
       return { t: h.t, s: list[h.c], strength: h.strength, vel: Math.max(0.05, Math.min(1, hard[f])), loud: peakAt(mono, h.t) };
     });
-    let hits = kit ? collect(blend(out.adtof.activations, out.drums.activations, frames), out.drums.hardness, DRUMS, DRUM_SETS, TRUST) : [];
+    let hits = [], snare = null;
+    if (kit) {
+      const heard = blend(out.adtof.activations, out.drums.activations, frames);
+      // How strongly a snare was felt at every moment, even where it was too
+      // faint to count as a hit: ghosts.js compares this across repeated bars.
+      const cols = ['snare', 'rimshot', 'sideStick'].map(x => DRUMS.indexOf(x));
+      snare = new Float32Array(frames);
+      for (let f = 0; f < frames; f++) for (const c of cols) snare[f] = Math.max(snare[f], heard[f * DRUMS.length + c]);
+      hits = collect(heard, out.drums.hardness, DRUMS, DRUM_SETS, TRUST);
+    }
     if (latin.length) hits = merge(hits, collect(out.latin.activations, out.latin.hardness, LATIN, LATIN_SETS.filter(x => latin.includes(x.id)), undefined, h => settlePairs(h, spec, frames)));
-    post({ type: 'result', hits, seconds: (performance.now() - t0) / 1000 });
+    post({ type: 'result', hits, snare, seconds: (performance.now() - t0) / 1000 });
   } catch (err) {
     post({ type: 'error', message: err?.message || String(err) });
   }

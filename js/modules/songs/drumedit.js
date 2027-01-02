@@ -35,6 +35,8 @@ import { store, esc } from '../../core/storage.js';
 import { media, unpackPCM } from '../../core/media.js';
 import { decodeFile, saveBlob, fileName, fmtTime, RATE, cssColor } from '../../core/audiofile.js';
 import { detectTempo } from '../../core/bpm.js';
+import { Grid, mapFor, sameMap } from '../../core/tempomap.js';
+import { findGhosts } from './ghosts.js';
 import { playHit, audio } from '../../core/audio.js';
 import { INSTRUMENTS, ALL_SOUNDS, KIT_SOUNDS, PERC_SOUNDS, voiceFor } from '../../core/kit.js';
 import { loadPercussion } from '../../core/percussion.js';
@@ -84,8 +86,8 @@ export class DrumPanel {
     this.score = await media.get(this.key) || null;
     const s = this.song;
     // The song's tempo or first beat changed since transcribing: re-snap.
-    if (this.score && s.bpm && (Math.abs(this.score.bpm - s.bpm) > 1e-6 || Math.abs(this.score.offset - (s.offset || 0)) > 1e-6)) {
-      ds.regrid(this.score, { bpm: s.bpm, offset: s.offset || 0, meter: s.meter });
+    if (this.score && s.bpm && (Math.abs(this.score.bpm - s.bpm) > 1e-6 || Math.abs(this.score.offset - (s.offset || 0)) > 1e-6 || !sameMap(this.score.map, s.tempoMap))) {
+      ds.regrid(this.score, { bpm: s.bpm, offset: s.offset || 0, meter: s.meter, map: s.tempoMap });
       this.notice = 'The song\'s tempo or beat 1 changed since this was transcribed, so the notes were snapped to the new beat grid.';
       this.save();
     }
@@ -203,6 +205,7 @@ export class DrumPanel {
         </details>
       </div>
       <p class="hint" id="dInfo"></p>
+      <label class="chk" id="dPoolBox" hidden><input type="checkbox" id="dPool"> <span id="dPoolText"></span></label>
       <div class="pager trow">
         <button id="dPrev" aria-label="Earlier bars">◀</button><b id="dBars"></b><button id="dNext" aria-label="Later bars">▶</button>
       </div>
@@ -238,6 +241,7 @@ export class DrumPanel {
       this.layer.on = e.target.checked; this.player.wantClock = e.target.checked;
       if (this.player.playing) { this.player.pause(); this.player.play(); }
     };
+    $('dPool').onchange = e => { const on = e.target.checked; this.edit(() => ds.setPooled(this.score, on)); };
     $('dFollow').onchange = e => { this.follow = e.target.checked; };
     $('dEditBtn').onclick = () => { this.editing = !this.editing; this.render(); };
     $('dMidi').onclick = () => saveBlob(ds.toMidi(this.score, `${s.title} - drums`), fileName(`${s.title} - drums.mid`));
@@ -317,7 +321,12 @@ export class DrumPanel {
     this.box.querySelector('#dBars').textContent = n === 1 ? (from + 1 <= 0 ? 'Pickup' : `Bar ${from + 1}`)
       : from + 1 <= 0 ? (to >= 1 ? `Pickup, bars 1–${to}` : 'Pickup') : `Bars ${from + 1}–${to}`;
     this.box.querySelector('#dInfo').textContent =
-      `${this.score.notes.length} notes · snapped to ${this.score.bpm} BPM` + (this.sel.size ? ` · ${this.sel.size} selected` : '');
+      `${this.score.notes.length} notes · snapped to ${this.score.map ? `the band's tempo (${[...new Set([this.score.map.low, this.score.map.high])].join('–')} BPM)` : `${this.score.bpm} BPM`}` + (this.sel.size ? ` · ${this.sel.size} selected` : '');
+    // Ghost notes worked out from repeats rather than heard outright: say so, and let them be switched off.
+    const spare = this.score.spare?.length || 0, pooled = spare || this.score.notes.filter(x => x.pooled).length;
+    this.box.querySelector('#dPoolBox').hidden = !pooled;
+    this.box.querySelector('#dPool').checked = !spare;
+    this.box.querySelector('#dPoolText').textContent = `Include ${pooled} faint ghost notes, found by comparing repeated bars (some may be wrong)`;
     // Notation for these bars.
     // One staff for the kit, plus a second for Latin percussion if used.
     // this.vf / vfIds / vfPat list the notes of all staves one after another.
@@ -624,6 +633,14 @@ export class DrumPanel {
     this.box.querySelector('#dCancel').onclick = () => { this.job?.terminate(); this.job = null; this.render(); };
   }
 
+  /** The song's tempo was found or changed here: tell the player and the rest of the page. */
+  useTempo() {
+    const s = this.song, [n, d] = s.meter || [4, 4];
+    this.player.beat = { bpm: s.bpm, offset: s.offset || 0, meter: [n, d], beatsPerBar: n * 4 / d, map: s.tempoMap || null,
+      grid: new Grid({ bpm: s.bpm, offset: s.offset || 0, map: s.tempoMap }) };
+    this.onChange?.('tempo');
+  }
+
   async transcribe(loopOnly) {
     const s = this.song;
     const show = (v, t) => {
@@ -637,6 +654,7 @@ export class DrumPanel {
       let channels;
       if (s.audio?.stems?.includes('drums')) channels = unpackPCM(await media.get(`${s.id}:stem:drums`));
       else channels = (await decodeFile(await media.get(`${s.id}:original`))).channels;
+      let guessed = false;               // did we just work out the tempo ourselves?
       // The beat grid is needed to snap notes: detect it first if unknown.
       if (!s.bpm) {
         show(0.02, 'Finding the tempo…');
@@ -644,8 +662,8 @@ export class DrumPanel {
         const r = detectTempo(channels, RATE, 4);
         if (!r) throw new Error('couldn\'t find the tempo. Set the BPM (below) and try again.');
         Object.assign(s, { bpm: r.bpm, offset: r.offset, bpmSource: 'detected from the audio' });
-        this.player.beat = { bpm: s.bpm, offset: s.offset, meter: s.meter || [4, 4], beatsPerBar: 4 };
-        this.onChange?.('tempo');
+        guessed = true;
+        this.useTempo();
       }
       // Only the loop: cut it out (with half a second either side for context).
       let shift = 0, keep = null;
@@ -671,7 +689,21 @@ export class DrumPanel {
       worker.terminate(); this.job = null;
       let hits = result.hits.map(h => ({ ...h, t: h.t + shift }));
       if (keep) hits = hits.filter(h => h.t >= keep[0] - 0.02 && h.t < keep[1] - 0.02);
-      const grid = { bpm: s.bpm, offset: s.offset || 0, meter: s.meter || [4, 4] };
+      // Did the band drift? Then follow it beat by beat (unless you asked for a fixed tempo).
+      const kit = hits.filter(h => !INSTRUMENTS[h.s]?.perc), duration = shift + channels[0].length / RATE;
+      if (!loopOnly && !s.fixedTempo) {
+        const one = s.oneSet || !guessed ? s.offset || 0 : null;
+        const map = mapFor(kit.length ? kit : hits, s, duration, one);
+        if (map || s.tempoMap) {
+          if (map) { s.tempoMap = map; s.offset = Math.round(new Grid({ map }).secAt(0) * 1000) / 1000; } else delete s.tempoMap;
+          this.useTempo();
+        }
+      }
+      const grid = { bpm: s.bpm, offset: s.offset || 0, meter: s.meter || [4, 4], map: s.tempoMap };
+      // Faint ghost notes that only show up when repeated bars are compared.
+      if (!loopOnly && result.snare && ds.beatsPerBar(grid.meter) === 4) {
+        hits = [...hits, ...findGhosts(result.snare, 1, [0], 100, kit, new Grid(grid), duration)].sort((a, b) => a.t - b.t);
+      }
       const fresh = ds.fromHits(hits, grid);
       if (keep && this.score) {
         // Replace just the loop's notes, as one undoable edit.
