@@ -8,6 +8,8 @@ The app hears drums with small neural networks (in `models/`):
 | `drums-*.onnx` | 13 drums, and how hard each was hit | the scripts here |
 | `drums-perc-*.onnx` | the same 13 drums, in songs that also have percussion | the scripts here |
 | `latin-*.onnx` | 16 Latin percussion sounds (experimental) | the scripts here |
+| `latin-more-*.onnx` | the same 16, and muted conga strokes and cuica (experimental) | the scripts here |
+| `hats.onnx` | whether a hi-hat hit was half-open | the scripts here |
 
 You never need these scripts to use the app. They're kept so the models can be
 rebuilt or improved. They're working scripts, denser than the rest of the
@@ -36,7 +38,9 @@ and (for Latin) `VCSL` from GitHub into this folder first.
 5. `5_evaluate.py`: the fair test
 6. `sfr.py`, `6_latin_data.py`, `7_train_latin.py`: the Latin percussion listener
 7. `latin_mix.py`, `8_mix_data.py`, `9_train_mixed.py`: teach the drum model to ignore percussion
-8. `export_onnx.py`: make the files for the browser
+8. `hat_bank.py`, `10_hihat_clips.py`, `11_hihat_pedal.py`, `12_train_hihat.py`: the half-open hi-hat
+9. `13_freesound.py`, `14_more_percussion.py`, `15_train_more_percussion.py`: muted congas and cuica
+10. `export_onnx.py`: make the files for the browser (`hats.onnx` is made in step 8)
 
 ## Results
 
@@ -145,3 +149,59 @@ it) it scores about the same: right drum 0.87 both on clean drums, 0.76 before a
 now on whole songs, and 0.86 before and 0.87 now on 16 split stems. But on a funk
 song with a published chart it heard fewer ghost notes (253 of 472 against 411), so the
 app uses it only when percussion is ticked.
+
+## Half-open hi-hat
+
+Each row is a hi-hat the model never trained on. "Found" is the share of half-open hits for which
+half-open was the likeliest answer. The next columns are closed and open hits mistaken for half-open.
+These test the second look by itself, given the right moments.
+
+| Kept back from training | Found | Closed mistaken | Open mistaken |
+|---|---|---|---|
+| 6 of the TD-17's kits (4 runs) | 81-82% | 0-1% | 13-14% |
+| Virtuosity Drums | 62% | 4% | 18% |
+| Big Rusty Drums | 81% | 8% | 6% |
+| Unruly Drums | 64% | 36% | 14% |
+| Swirly Drums (brushes) | 57% | 4% | 17% |
+
+Without the song's average hi-hat next to each hit, Unruly Drums gave 51% and a pedal hi-hat was
+recognized much less often. A hi-hat's "closed" isn't the same everywhere either: Unruly Drums' closed
+samples are fairly loose, and a third of them were taken for half-open.
+
+With the whole app (find the hits, then name them) and the app's limits:
+
+| | Half-open named right | Closed mistaken | Open mistaken |
+|---|---|---|---|
+| Salamander Drumkit, never trained on | 533 of 770 | 3 of 1,906 | 68 of 239 |
+| TD-17, grooves kept back (kits were known) | 295 of 414 | 19 of 10,334 | 42 of 261 |
+| A rock song with a printed chart, split by the app | 132 of 363 | 4 of 156 | |
+| MDB Drums, clean | not annotated | 14 of 1,681 | 86 of 216 |
+| MDB Drums, split by the app (16 songs) | not annotated | 3 of 911 | 49 of 124 |
+
+The app's limits were chosen on these same recordings, so the second table is slightly generous. MDB has
+no label for half-open, so some of its "open" hits may really be half-open.
+
+Crashed ride and tom cross-stick were tried the same way and left out; see DECISIONS.md.
+
+## Muted congas, tumba and cuica
+
+Tested on made-up clips with sounds the training never had, half of them over a drum kit:
+
+| | Found and named right | Most common mistake |
+|---|---|---|
+| Conga slap | 81% | missed, 11% |
+| Muted conga | 68% | missed, 18% |
+| Cuica, muted (high) | 86% | missed, 10% |
+| Cuica, open (low) | 56% | missed, 29% |
+
+The muted strokes in this test all come from one recording. A second test, with a model that hadn't
+heard another player's 8 muted strokes, also gave 68%, but that model took half of
+the same player's slaps for muted ones. The player was added to the training afterwards.
+
+Tumba, with the hits given: when three congas played, 29 of 32 tumba notes were right with one set of sounds and
+17 of 43 with another, where the drums were tuned closer together or their notes were less clear.
+
+The old sounds didn't suffer: on the earlier test clips the model scores 0.62 for the right sound, and
+the ordinary one 0.59.
+
+Not tested: real recordings with muted congas, a tumba or a cuica in a band.

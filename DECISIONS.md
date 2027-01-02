@@ -41,6 +41,39 @@ lines in all fonts (same scores as before), and the whole path in the real app a
 ledger line is assumed to be a ride, because it's played steadily and the recording agrees. On guitar tabs an ending is sometimes found where there is none.
 **Not tested:** by ear, Firefox, a real phone.
 
+## January 2027: Transcription hears some of the new sounds
+
+The Acoustic kit brought sounds the transcriber had never heard of. For each, we first measured whether it
+can be told apart from what the app already hears, always on instruments the model hadn't met.
+Numbers and method: `tools/train/README.md`.
+
+**Half-open hi-hat: yes, for every song.** The drum models write nearly every half-open hit as an open
+one. A small extra model now looks at each hi-hat hit again (`secondlook.js`) and may rename it. It sees
+the song's average hi-hat hit next to it, because one pair's half-open can ring like
+another pair's open. On a rock song whose chart prints "half open" and "closed" sections, it renamed 132
+of 363 hits in the half-open ones, and 4 of 156 in the closed ones. So expect it to miss many, and seldom
+to invent one. In hand-annotated recordings it renamed 86 of 216 "open" hits. Those
+annotations have no word for half-open, so we can't say how many of these are mistakes.
+
+**It can only rename.** We could have retrained the drum models with a 14th sound. Earlier attempts at retraining
+cost ghost notes and fast metal strokes, so those models stay as they are. Which hits are found, and
+when, is the same as before (checked on a metal, a funk, a rock and a Latin song).
+
+**Muted congas, tumba and cuica: yes, if you tick them.** Like all Latin percussion here, they're
+experimental. Muted strokes and cuica come from a second version of the percussion model. It's only
+downloaded when needed. The tumba needs no model: it's the lowest of three groups of pitches. Muted
+strokes are always written on the high conga, because a muted skin has too little pitch to
+tell which drum it was.
+
+**Crashed ride: no.** On recorded kits the model hadn't met, it took up to a fifth of ordinary crashes for a
+crashed ride, and found 4 in 10 of the real ones at best. Crashes are far more common, so most
+"crashed rides" would have been wrong. They're still written as a crash or ride.
+
+**Tom cross-stick: no.** It was right 9 to 46% of the time. The click of the stick on the rim is nearly the same as
+on a snare. It's still written as a side stick or something close to it.
+
+Both can be set by hand in Editing mode, for a whole loop or song at once.
+
 ## January 2027: Techniques/Exercises
 
 **An exercise is a technique with a label.** Both have a name, notes, variants, a drum grid and a speed

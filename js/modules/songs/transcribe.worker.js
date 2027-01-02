@@ -12,10 +12,11 @@
         the Latin percussion model only when asked for. The detailed
         drum model comes in two versions, see KIT_MODEL below.
      3. blend() and decode(): combine what they say and turn it into hits.
+     4. A second look at the hi-hat hits: is it half-open? (secondlook.js)
 
    in:  { left, right, latin, kit }               the drums stem at 44.1 kHz;
                                              latin: percussion to look for too, as
-                                             ids from LATIN_SETS ([] for none)
+                                             ids from LATIN_SETS and LATIN_EXTRAS ([] for none)
                                              kit: false if the song has no drum kit
    out: { type: 'progress', done }           0…1, repeatedly
         { type: 'result', hits: [{ t, s, strength, vel, loud }], seconds }
@@ -25,7 +26,8 @@
    ===================================================================== */
 
 import * as ort from '../../../vendor/ort/ort.min.mjs';
-import { features, blend, decode, audible, merge, settlePairs, DRUMS, DRUM_SETS, DRUM_SETS_PERC, TRUST, LATIN, LATIN_SETS, N_BANDS, RATE } from './transcribe-core.js';
+import { features, blend, decode, audible, merge, settlePairs, DRUMS, DRUM_SETS, DRUM_SETS_PERC, TRUST, latinPlan, N_BANDS, RATE } from './transcribe-core.js';
+import { hatPictures, nameHats, LENGTH } from './secondlook.js';
 
 ort.env.wasm.wasmPaths = new URL('../../../vendor/ort/', import.meta.url).href;
 ort.env.wasm.numThreads = 1;
@@ -66,6 +68,20 @@ async function listen(name, spec, frames, onProgress) {
   return Object.fromEntries(Object.entries(res).map(([k, v]) => [k, v.data]));
 }
 
+/** Rename the hi-hat hits that were half-open. Changes `hits` in place. */
+async function lookAtHats(hits, spec, frames) {
+  const look = hatPictures(hits, spec, frames); if (!look) return;
+  const model = await ort.InferenceSession.create(`${MODELS}hats.onnx`, { executionProviders: ['wasm'] });
+  const scores = new Float32Array(look.which.length * 4), AT_ONCE = 64;      // 64 hits at a time keeps memory low on phones
+  for (let a = 0; a < look.which.length; a += AT_ONCE) {
+    const b = Math.min(look.which.length, a + AT_ONCE);
+    const out = await model.run({ hits: new ort.Tensor('float32', look.picture(a, b), [b - a, 2, LENGTH, N_BANDS]) });
+    scores.set(out.scores.data, a * 4);
+  }
+  await model.release();
+  nameHats(look.which, scores);
+}
+
 self.onmessage = async e => {
   const t0 = performance.now();
   try {
@@ -78,14 +94,15 @@ self.onmessage = async e => {
 
     // 2. The models, one after another, sharing the rest of the progress bar.
     const drums = KIT_MODEL(latin.length > 0);
-    const names = [...(kit ? ['adtof', drums] : []), ...(latin.length ? ['latin'] : [])], out = {};
+    const plan = latinPlan(latin);
+    const names = [...(kit ? ['adtof', drums] : []), ...(plan ? [plan.model] : [])], out = {};
     for (const [i, name] of names.entries()) {
       out[name] = await listen(name, spec, frames, d => post({ type: 'progress', done: 0.15 + 0.85 * (i + d) / names.length }));
     }
 
     // 3. Hits. `hardness` is the detailed model's 0…1 guess at each drum's force.
-    const collect = (act, hard, list, sets, trust, tidy = h => h) => tidy(decode(act, frames, list.length, sets, trust)).map(h => {
-      const f = Math.round(h.t * 100) * list.length + h.c;
+    const collect = (act, hard, list, sets, trust, width = list.length, tidy = h => h) => tidy(decode(act, frames, width, sets, trust).map(h => ({ ...h, f: Math.round(h.t * 100) * width + h.c }))).map(h => {
+      const f = h.f;       // where this hit is in the model's output (noted before tidy, which may rename it)
       return { t: h.t, s: list[h.c], strength: h.strength, vel: Math.max(0.05, Math.min(1, hard[f])), loud: peakAt(mono, h.t) };
     });
     let hits = [], snare = null;
@@ -97,8 +114,12 @@ self.onmessage = async e => {
       snare = new Float32Array(frames);
       for (let f = 0; f < frames; f++) for (const c of cols) snare[f] = Math.max(snare[f], heard[f * DRUMS.length + c]);
       hits = audible(collect(heard, out[drums].hardness, DRUMS, latin.length ? DRUM_SETS_PERC : DRUM_SETS, TRUST));
+      await lookAtHats(hits, spec, frames);
     }
-    if (latin.length) hits = merge(hits, collect(out.latin.activations, out.latin.hardness, LATIN, LATIN_SETS.filter(x => latin.includes(x.id)), undefined, h => settlePairs(h, spec, frames)));
+    if (plan) {
+      const o = out[plan.model];
+      hits = merge(hits, collect(o.activations, o.hardness, plan.names, plan.sets, undefined, plan.width, h => settlePairs(h, spec, frames, plan.tumba)));
+    }
     post({ type: 'result', hits, snare, seconds: (performance.now() - t0) / 1000 });
   } catch (err) {
     post({ type: 'error', message: err?.message || String(err) });

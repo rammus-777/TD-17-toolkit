@@ -25,7 +25,7 @@ personal, non-commercial project.
 
 ----------------------------------------------------------------------
 drums-cnn.onnx, drums-rnn.onnx, drums-perc-cnn.onnx, drums-perc-rnn.onnx,
-latin-cnn.onnx, latin-rnn.onnx
+latin-cnn.onnx, latin-rnn.onnx, latin-more-cnn.onnx, latin-more-rnn.onnx
 
 Adapted from the ADTOF model above by training it further (tools/train/),
 so they carry the same license, CC BY-NC-SA 4.0: credit, non-commercial
@@ -36,9 +36,25 @@ use only, share changes under the same license. Trained with:
   Expanded Groove MIDI Dataset", 2020. CC BY 4.0.
 - MDB Drums (drums-*.onnx and drums-perc-*.onnx only). C. Southall, C. Wu, A. Lerch and
   J. Hockman, ISMIR 2017. CC BY-NC-SA 4.0.
-- For latin-*.onnx and drums-perc-*.onnx: single hits from the Versilian Community Sample
+- For latin-*.onnx, latin-more-*.onnx and drums-perc-*.onnx: single hits from the Versilian Community Sample
   Library (CC0) and the sound bank FluidR3 GM (MIT). No recording from
   these is contained in the model files.
+- For latin-more-*.onnx also: congas, tumba and cuica from Virtuosity Drums (CC0), and
+  these recordings from Freesound (https://freesound.org): congas by Sassaby (CC0), ramjac
+  (CC BY 3.0) and MrRentAPercussionist (CC BY 4.0), and cuica by reinsamba (CC BY 4.0).
+  They were cut up, retuned and mixed into practice clips.
+
+----------------------------------------------------------------------
+hats.onnx
+
+Tells a half-open hi-hat from a closed or open one. Trained from scratch by tools/train/, so it
+isn't based on ADTOF. Trained with:
+
+- E-GMD (see above, CC BY 4.0): TD-17 recordings with the hi-hat pedal's position.
+- Hi-hat hits from Virtuosity Drums (Versilian Studios and Karoryfer Lecolds), Big Rusty Drums,
+  Unruly Drums and Swirly Drums (Karoryfer Lecolds), all CC0, and Gogodze Phu Vol. II
+  (Karoryfer Lecolds, royalty-free). No recording is contained in the model file.
+- Tested, not trained, on the Salamander Drumkit by Alexander Holm (CC BY-SA 3.0).
 
 ----------------------------------------------------------------------
 scanner.onnx
