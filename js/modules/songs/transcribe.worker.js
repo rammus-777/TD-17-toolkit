@@ -25,7 +25,7 @@
    ===================================================================== */
 
 import * as ort from '../../../vendor/ort/ort.min.mjs';
-import { features, blend, decode, merge, settlePairs, DRUMS, DRUM_SETS, DRUM_SETS_PERC, TRUST, LATIN, LATIN_SETS, N_BANDS, RATE } from './transcribe-core.js';
+import { features, blend, decode, audible, merge, settlePairs, DRUMS, DRUM_SETS, DRUM_SETS_PERC, TRUST, LATIN, LATIN_SETS, N_BANDS, RATE } from './transcribe-core.js';
 
 ort.env.wasm.wasmPaths = new URL('../../../vendor/ort/', import.meta.url).href;
 ort.env.wasm.numThreads = 1;
@@ -96,7 +96,7 @@ self.onmessage = async e => {
       const cols = ['snare', 'rimshot', 'sideStick'].map(x => DRUMS.indexOf(x));
       snare = new Float32Array(frames);
       for (let f = 0; f < frames; f++) for (const c of cols) snare[f] = Math.max(snare[f], heard[f * DRUMS.length + c]);
-      hits = collect(heard, out[drums].hardness, DRUMS, latin.length ? DRUM_SETS_PERC : DRUM_SETS, TRUST);
+      hits = audible(collect(heard, out[drums].hardness, DRUMS, latin.length ? DRUM_SETS_PERC : DRUM_SETS, TRUST));
     }
     if (latin.length) hits = merge(hits, collect(out.latin.activations, out.latin.hardness, LATIN, LATIN_SETS.filter(x => latin.includes(x.id)), undefined, h => settlePairs(h, spec, frames)));
     post({ type: 'result', hits, snare, seconds: (performance.now() - t0) / 1000 });
