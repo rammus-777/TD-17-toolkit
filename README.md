@@ -26,7 +26,8 @@ offline once it has been opened once.
   All as kit notation, each with a speed ladder, sources and "find more"
   searches. Add your own techniques with a
   tap-to-fill drum grid.
-- **Drum kits** for grooves: Metal, Rock, 808 or Basic, chosen once for
+- **Drum kits** for grooves: Metal, Rock, Acoustic (recordings of a real jazz
+  kit, about 4 MB, downloaded when you first choose it), 808 or Basic, chosen once for
   the whole app (bottom bar → Sound settings, or next to Play in Techniques).
 - **Rhythm Lab**: polyrhythms (3:2, 4:3, 5:4, 7:4 … or any pair from 2 to
   9) as two click layers with their own sounds, a circle that shows where
@@ -50,7 +51,7 @@ offline once it has been opened once.
   ride bell, crash, three toms, snare, rimshot, side stick, kick) and
   marks accents and ghost notes. It can also listen for the Latin percussion
   you say a song has (experimental): congas, bongos, timbales, claves and
-  more, on their own staff, with 23 sounds to play and write by hand. **Editing mode** fixes mistakes: select notes
+  more, on their own staff, with 28 sounds to play and write by hand. **Editing mode** fixes mistakes: select notes
   one by one, by dragging, or "every snare in the song/loop", then change them to any drum sound,
   accent/ghost them, move them, set how long cymbals ring, change a
   beat's feel (16ths, triplets, 16th triplets, 32nds), with undo. The
@@ -90,6 +91,7 @@ js/core/                   shared machinery every section uses
   render.js                draws patterns as notation (uses VexFlow)
   kits.js                  your own kits: recipes, sound files, .zip import/export
   oneshot.js               one sound file → one clean drum hit (also reads AIFF)
+  recorded.js              the Acoustic kit and other recordings with several strengths
   zip.js                   reading and writing .zip files
   storage.js               saving, loading, backups
   kit.js                   drum-kit grids (hi-hat, snare, kick …) → notes and strokes
@@ -137,6 +139,10 @@ See DECISIONS.md for why things are built the way they are.
   CC BY-NC-SA 4.0. How, and how well they do: `tools/train/README.md`.
 - Percussion recordings from FluidR3 GM (Frank Wen), MIT licensed:
   `sounds/percussion/`.
+- The Acoustic kit, tumba, muted congas and cuica: Virtuosity Drums by Versilian
+  Studios and Karoryfer Lecolds, played by Austin McMahon, CC0 (public domain):
+  https://github.com/sfzinstruments/virtuosity_drums. `sounds/acoustic/` and the
+  .ogg files in `sounds/percussion/`, made by `tools/build_acoustic.py`.
 
 ## Hosting and updates
 

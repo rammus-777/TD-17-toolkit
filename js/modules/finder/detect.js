@@ -61,7 +61,7 @@ export const LIMITS = {
 const KICK = new Set(['kick']);
 const SNARE = new Set(['snare', 'rimshot']);
 const TOM = new Set(['tomHigh', 'tomMid', 'tomFloor']);
-const CYMBAL = new Set(['crash', 'china', 'splash', 'ride', 'rideBell', 'hihat', 'hihatOpen']);
+const CYMBAL = new Set(['crash', 'china', 'splash', 'ride', 'rideBell', 'rideCrash', 'hihat', 'hihatHalf', 'hihatOpen']);
 const r2 = x => Math.round(x * 100) / 100;
 
 /** The whole analysis. practice: what to look for (see catalog.js), for the parts that depend on your own list. */
@@ -102,7 +102,7 @@ function prepare(score, { tempo = 0 } = {}) {
     score, notes, scan, known,
     kick: pick(KICK), snare: pick(SNARE), tom: pick(TOM), cym: pick(CYMBAL),
     // What the hands play on the drums, stroke by stroke: a note written as a roll is several strokes.
-    hands: dedupe(notes.filter(n => SNARE.has(n.s) || TOM.has(n.s) || n.s === 'sideStick')).flatMap(n => {
+    hands: dedupe(notes.filter(n => SNARE.has(n.s) || TOM.has(n.s) || n.s === 'sideStick' || n.s === 'tomCrossStick')).flatMap(n => {
       const k = n.roll?.n || 1; if (k < 2) return [n];
       const beat = scan ? secs : 60 / score.bpm;
       return Array.from({ length: k }, (_, i) => ({ ...n, b: n.b + i * n.roll.len / k, t: n.t + i * n.roll.len / k * beat, ...(i ? { flam: 0, d: undefined } : {}), hand: k > 2 ? null : n.hand }));
@@ -473,7 +473,7 @@ function rudiments(ctx, list) {
    drums the grid uses count, so a crash on top doesn't matter.
    ===================================================================== */
 
-const LANE = { crash: ['crash', 'china', 'splash'], ride: ['ride', 'rideBell'], hihat: ['hihat', 'hihatOpen'], cymbal: [...CYMBAL], snare: [...SNARE], kick: ['kick'], hhfoot: ['hhfoot'] };
+const LANE = { crash: ['crash', 'china', 'splash', 'rideCrash'], ride: ['ride', 'rideBell'], hihat: ['hihat', 'hihatHalf', 'hihatOpen'], cymbal: [...CYMBAL], snare: [...SNARE], kick: ['kick'], hhfoot: ['hhfoot'] };
 
 function grooves(ctx, list) {
   const out = [];

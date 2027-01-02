@@ -18,7 +18,7 @@
    ===================================================================== */
 
 // BEGIN FILES (written by tools/update_sw.py, don't edit by hand)
-const VERSION = '7b224efe3e4b';
+const VERSION = '7814851758b3';
 const FILES = [
   "./",
   "index.html",
@@ -37,6 +37,7 @@ const FILES = [
   "js/core/percussion.js",
   "js/core/poly.js",
   "js/core/practice.js",
+  "js/core/recorded.js",
   "js/core/render.js",
   "js/core/storage.js",
   "js/core/tempomap.js",
@@ -97,10 +98,14 @@ const FILES = [
   "sounds/percussion/claves.flac",
   "sounds/percussion/congaHigh.flac",
   "sounds/percussion/congaLow.flac",
+  "sounds/percussion/congaMute.ogg",
   "sounds/percussion/congaSlap.flac",
   "sounds/percussion/cowbell.flac",
+  "sounds/percussion/cuicaMute.ogg",
+  "sounds/percussion/cuicaOpen.ogg",
   "sounds/percussion/guiroLong.flac",
   "sounds/percussion/guiroShort.flac",
+  "sounds/percussion/hits.json",
   "sounds/percussion/maracas.flac",
   "sounds/percussion/shaker.flac",
   "sounds/percussion/tambourine.flac",
@@ -108,6 +113,7 @@ const FILES = [
   "sounds/percussion/timbaleLow.flac",
   "sounds/percussion/triangle.flac",
   "sounds/percussion/triangleMute.flac",
+  "sounds/percussion/tumba.ogg",
   "sounds/percussion/vibraslap.flac",
   "sounds/percussion/woodblockHigh.flac",
   "sounds/percussion/woodblockLow.flac"
@@ -122,12 +128,22 @@ self.addEventListener('install', e => {
 });
 
 // Activate: delete copies from older versions, take over open pages.
+// The Acoustic kit isn't in FILES (it's only fetched when you choose it), so
+// its stored copy moves along. Otherwise an update would take it away, and you'd
+// only notice once you were offline.
 self.addEventListener('activate', e => {
-  e.waitUntil(
-    caches.keys()
-      .then(keys => Promise.all(keys.filter(k => k.startsWith('toolkit-') && k !== CACHE).map(k => caches.delete(k))))
-      .then(() => self.clients.claim())
-  );
+  e.waitUntil((async () => {
+    const now = await caches.open(CACHE);
+    for (const key of await caches.keys()) {
+      if (!key.startsWith('toolkit-') || key === CACHE) continue;
+      const old = await caches.open(key);
+      for (const req of await old.keys()) {
+        if (req.url.includes('/sounds/acoustic/') && !await now.match(req)) await now.put(req, await old.match(req));
+      }
+      await caches.delete(key);
+    }
+    await self.clients.claim();
+  })());
 });
 
 // Fetch: network first with a 3-second limit, stored copy as backup.

@@ -24,6 +24,7 @@
    ===================================================================== */
 
 import { PERCUSSION } from './percussion.js';
+import './recorded.js';                // adds the Acoustic kit's voices
 
 /* The instruments. `key` is where the note sits on the staff (standard
    drum-set notation: kick in the bottom space, snare 3rd space, cymbals
@@ -34,8 +35,14 @@ export const INSTRUMENTS = {
   splash:   { name: 'Splash',         key: 'b/5/x2', voice: 'splash',   midi: 55, cymbal: true },
   ride:     { name: 'Ride',           key: 'f/5/x2', voice: 'ride',     midi: 51, cymbal: true },
   rideBell: { name: 'Ride bell',      key: 'f/5/d2', voice: 'rideBell', midi: 53, cymbal: true },
+  // The ride struck like a crash, with the shoulder of the stick on its edge (in the Acoustic kit, a
+  // flat ride). Books write it in different ways; a circled x on the ride's line is our choice. MIDI
+  // note 59 is "Ride Cymbal 2" in General MIDI, and the ride's edge on the TD-17.
+  rideCrash:{ name: 'Ride, crashed',  key: 'f/5/cx', voice: 'rideCrash', midi: 59, cymbal: true },
   hihat:    { name: 'Hi-hat',         key: 'g/5/x2', voice: 'hh',       midi: 42 },
   hihatOpen:{ name: 'Open hi-hat',    key: 'g/5/x2', voice: 'hhOpen',   midi: 46, cymbal: true, open: true },
+  // Half open: an "ø" above the note. MIDI has no note for it, so it's saved as an open hi-hat.
+  hihatHalf:{ name: 'Half-open hi-hat', row: 'Half-open hat', key: 'g/5/x2', voice: 'hhHalf', midi: 46, cymbal: true, half: true },
   cymbal:   { name: 'Cymbal',         key: 'f/5/x2', voice: 'ride',     midi: 51, cymbal: true },   // "whichever cymbal you blast on"
   tomHigh:  { name: 'High tom',       key: 'e/5',    voice: 'tomBasicHigh',  midi: 48 },
   tomMid:   { name: 'Mid tom',        key: 'd/5',    voice: 'tomBasicMid',   midi: 45 },
@@ -44,6 +51,9 @@ export const INSTRUMENTS = {
   // Both on the snare's space, as in the usual percussion notation key.
   rimshot:  { name: 'Rimshot',        key: 'c/5/sf', voice: 'rimshot',  midi: 40 },
   sideStick:{ name: 'Side stick (stick click)', row: 'Side stick', key: 'c/5/x2', voice: 'sideStick', midi: 37 },
+  // The stick laid across a tom and clicked on its rim. One sound for all toms, so it sits in the middle tom's
+  // place, with the x that means the same on the snare. MIDI has no note for it either: it's saved as side stick.
+  tomCrossStick: { name: 'Tom cross-stick', row: 'Tom x-stick', key: 'd/5/x2', voice: 'tomCrossStick', midi: 37 },
   tomFloor: { name: 'Floor tom',      key: 'a/4',    voice: 'tomBasicFloor', midi: 43 },
   kick:     { name: 'Kick',           key: 'f/4',    voice: 'bd',       midi: 36 },
   hhfoot:   { name: 'Hi-hat foot',    key: 'd/4/x2', voice: 'hf',       midi: 44 }
@@ -53,7 +63,7 @@ export const LANE_ORDER = ['crash', 'ride', 'hihat', 'cymbal', 'snare', 'kick', 
 // same voice in every kit.
 for (const [k, p] of Object.entries(PERCUSSION)) INSTRUMENTS[k] = { ...p, voice: 'perc:' + k, perc: true };
 // Every kit sound, top of the staff to the bottom (the transcription editor's rows and menu).
-export const KIT_SOUNDS = ['china', 'crash', 'splash', 'ride', 'rideBell', 'hihat', 'hihatOpen', 'tomHigh', 'tomMid', 'snare', 'rimshot', 'sideStick', 'tomFloor', 'kick', 'hhfoot'];
+export const KIT_SOUNDS = ['china', 'crash', 'splash', 'ride', 'rideBell', 'rideCrash', 'hihat', 'hihatHalf', 'hihatOpen', 'tomHigh', 'tomMid', 'tomCrossStick', 'snare', 'rimshot', 'sideStick', 'tomFloor', 'kick', 'hhfoot'];
 export const PERC_SOUNDS = Object.keys(PERCUSSION);
 export const ALL_SOUNDS = [...KIT_SOUNDS, ...PERC_SOUNDS];
 
@@ -63,17 +73,20 @@ export const ALL_SOUNDS = [...KIT_SOUNDS, ...PERC_SOUNDS];
    basic sound. Changing it fires a 'kitchange' event on window so every
    open screen can update. */
 export const KITS = {
-  metal: { name: 'Metal', kick: 'bdMetal', snare: 'snMetal', cymbal: 'china', china: 'china', ride: 'rideMetal', rideBell: 'rideBellMetal', hihat: 'hhMetal', hihatOpen: 'hhOpenMetal',
+  metal: { name: 'Metal', kick: 'bdMetal', snare: 'snMetal', cymbal: 'china', china: 'china', ride: 'rideMetal', rideBell: 'rideBellMetal', hihat: 'hhMetal', hihatHalf: 'hhHalfMetal', hihatOpen: 'hhOpenMetal',
            tomHigh: 'tomMetalHigh', tomMid: 'tomMetalMid', tomFloor: 'tomMetalFloor' },
-  rock: { name: 'Rock', kick: 'bdRock', snare: 'snRock', cymbal: 'crashRock', crash: 'crashRock', china: 'chinaRock', ride: 'rideRock', hihat: 'hhRock', hihatOpen: 'hhOpenRock',
+  rock: { name: 'Rock', kick: 'bdRock', snare: 'snRock', cymbal: 'crashRock', crash: 'crashRock', china: 'chinaRock', ride: 'rideRock', hihat: 'hhRock', hihatHalf: 'hhHalfRock', hihatOpen: 'hhOpenRock',
           tomHigh: 'tomRockHigh', tomMid: 'tomRockMid', tomFloor: 'tomRockFloor' },
-  '808': { name: '808', kick: 'bd808', snare: 'sn808', cymbal: 'cy808', crash: 'cy808', china: 'cy808', splash: 'cy808', ride: 'cy808', rideBell: 'cb', hihat: 'hh808', hihatOpen: 'hhOpen808', hhfoot: 'hh808',
+  // Recordings of a real jazz kit (recorded.js). It has no china or splash, so those stay generated.
+  acoustic: { name: 'Acoustic', china: 'chinaRock', cymbal: 'acoustic:ride',
+    ...Object.fromEntries(['kick', 'snare', 'rimshot', 'sideStick', 'tomHigh', 'tomMid', 'tomFloor', 'tomCrossStick', 'hihat', 'hihatHalf', 'hihatOpen', 'hhfoot', 'crash', 'ride', 'rideBell', 'rideCrash'].map(k => [k, 'acoustic:' + k])) },
+  '808': { name: '808', kick: 'bd808', snare: 'sn808', cymbal: 'cy808', crash: 'cy808', china: 'cy808', splash: 'cy808', ride: 'cy808', rideBell: 'cb', rideCrash: 'cy808', hihat: 'hh808', hihatHalf: 'hhHalf808', hihatOpen: 'hhOpen808', hhfoot: 'hh808',
            tomHigh: 'tom808High', tomMid: 'tom808Mid', tomFloor: 'tom808Floor', sideStick: 'cb' },
   standard: { name: 'Basic' }
 };
 // The order kits are listed in menus (an object key like '808' would
 // otherwise sort first).
-export const KIT_ORDER = ['metal', 'rock', '808', 'standard'];
+export const KIT_ORDER = ['metal', 'rock', 'acoustic', '808', 'standard'];
 /** The voice name for one sound in one kit. */
 export const voiceFor = (lane, kit) => (KITS[kit] || KITS.standard)[lane] || INSTRUMENTS[lane]?.voice || 'sn';
 

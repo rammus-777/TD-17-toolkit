@@ -3,6 +3,48 @@
 Plain-language reasons behind the Toolkit's design, newest first.
 When something changes, add an entry rather than editing an old one.
 
+## January 2027: The recorded Acoustic kit
+
+The other kits are generated in code. That's small and always works, but cymbals, hi-hats and ghost notes
+are what code fakes worst. So there's now a kit made of recordings, next to the generated ones.
+
+**Where it comes from.** Virtuosity Drums, a jazz kit played with sticks, released under CC0, so it can be
+shared in a public app (https://github.com/sfzinstruments/virtuosity_drums). Its congas and cuica
+come from VSCO 2 Pro, a paid library by the same makers. Their own CC0 license covers the whole
+download, with no exception for those files.
+
+**123 hits out of about 5,000 files.** The full library is 1.1 GB and ours is 3.6 MB. Six strengths for the
+snare, because the difference between a ghost note and an accent matters most there, and three
+or four for the rest. Every strength but the flat ride's has at least two takes, played in turn. The closed
+hi-hat has four. `tools/build_acoustic.py` makes the whole selection, so it can be changed.
+
+**Tone from the recording, loudness from the app.** A note picks the recording that was played about
+as hard. How loud it sounds then follows the same rule as in the other kits. On the real kit, ghost
+notes are softer than that. Keeping one rule means the exercise doesn't change when you change kits.
+
+**The balance was set by measuring.** In the room, the ride was 20 dB softer than the snare. The other kits
+mix it much louder. We went for the middle. Nobody had listened to it when it was published.
+
+**Downloaded when you first choose it,** then kept for offline use, also after updates. Until it's there,
+or if it can't be downloaded, Rock's sounds fill in.
+
+**What the library doesn't have.** There's no mid tom, so that's the high tom played 4 semitones lower. China
+and splash stay generated. It has one muted conga (165 Hz when open), tuned up to match our high and low
+congas (293 and 260 Hz). That's 8 and 10 semitones, a lot for a recording, so those two may sound
+thin. The tumba is as recorded.
+
+**Three new sounds in every kit.** Generated kits got their own versions.
+
+- *Half-open hi-hat:* written with an "ø" above, the sign Elaine Gould's notation handbook is said to suggest
+  (https://forums.steinberg.net/t/hi-hat-half-open/1015292). MIDI has no note for it, so it's saved as open.
+- *Ride, crashed:* in the Acoustic kit that's a flat ride. We found no standard sign; the circled x on the
+  ride's line is ours. MIDI note 59 is the ride's edge on the TD-17
+  (https://support.roland.com/hc/en-us/articles/360005173411-TD-17-Default-MIDI-Note-Map).
+- *Tom cross-stick:* one sound for all toms, recorded on the low one. An x in the middle tom's place,
+  also our choice. In MIDI it's saved as side stick.
+
+The transcriber doesn't listen for any of the new sounds. They're for playing and for editing by hand.
+
 ## January 2027: Meter changes within a song
 
 A song can now change meter at any bar: "7/8 from bar 12 on", or for a few bars only.

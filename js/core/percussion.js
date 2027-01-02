@@ -10,8 +10,15 @@
    WHERE THE RECORDINGS COME FROM
    The FluidR3 GM sound bank by Frank Wen, released under the MIT license
    (see sounds/percussion/LICENSE.txt). tools/build_percussion.py made
-   the files. The one exception is the timbale shell (cáscara), which the
-   bank doesn't have; it's synthesized at the bottom of this file.
+   the files. The timbale shell (cáscara), which the bank doesn't have, is
+   synthesized at the bottom of this file. The tumba, the muted congas and the
+   cuica come from Virtuosity Drums (CC0), at several strengths: see recorded.js.
+
+   WHY THE MUTED CONGAS ARE TUNED UP
+   The library has one muted conga, on a drum that rings at 165 Hz when it's
+   open. The Toolkit's congas ring at 293 Hz (high) and 260 Hz (low). So
+   the same recording is played faster, once to match each of them. The
+   tumba stays as recorded (139 Hz): it's the lowest drum of the family.
 
    HOW THEY'RE WRITTEN
    There is no single standard for writing all of these on one staff:
@@ -25,14 +32,19 @@
      row    shorter name for the editing grid, where the full one won't fit
      key    line or space + notehead  midi   General MIDI drum note
      peak   playback loudness, set so the instruments sit well together
+     rec    for the sounds from recorded.js: which recording, how loud and how fast
    ===================================================================== */
 
 import { audio, voices, outBus, tone, noiseHit } from './audio.js';
+import { RecordedSet } from './recorded.js';
 
 export const PERCUSSION = {
   congaSlap:     { name: 'Conga slap',       short: 'CS', key: 'c/5/x2', midi: 62, peak: 0.8 },
   congaHigh:     { name: 'High conga',       short: 'CH', key: 'c/5',    midi: 63, peak: 0.85 },
   congaLow:      { name: 'Low conga',        short: 'CL', key: 'a/4',    midi: 64, peak: 0.85 },
+  congaHighMute: { name: 'Muted high conga', row: 'High muted', short: 'HM', key: 'c/5/d2', midi: 62, peak: 0.7, rec: { from: 'congaMute', db: 7, rate: 293 / 165 } },
+  congaLowMute:  { name: 'Muted low conga',  row: 'Low muted',  short: 'LM', key: 'a/4/d2', midi: 62, peak: 0.7, rec: { from: 'congaMute', db: 7, rate: 260 / 165 } },
+  tumba:         { name: 'Tumba',            short: 'Tu', key: 'f/4',    midi: 64, peak: 0.85, rec: { from: 'tumba', db: 10.5 } },
   bongoHigh:     { name: 'High bongo',       short: 'BH', key: 'e/5',    midi: 60, peak: 0.75 },
   bongoLow:      { name: 'Low bongo',        short: 'BL', key: 'd/5',    midi: 61, peak: 0.75 },
   timbaleHigh:   { name: 'High timbale',     short: 'TH', key: 'f/5',    midi: 65, peak: 0.75 },
@@ -52,7 +64,9 @@ export const PERCUSSION = {
   tambourine:    { name: 'Tambourine',       short: 'Tb', key: 'd/4/t2', midi: 54, peak: 0.5 },
   triangle:      { name: 'Triangle, open', row: 'Triangle',   short: 'TO', key: 'c/6/t2', midi: 81, peak: 0.35 },
   triangleMute:  { name: 'Triangle, muted', row: 'Tri. muted',  short: 'TM', key: 'c/6/x2', midi: 80, peak: 0.35 },
-  vibraslap:     { name: 'Vibraslap',        short: 'Vs', key: 'c/6/d2', midi: 58, peak: 0.5 }
+  vibraslap:     { name: 'Vibraslap',        short: 'Vs', key: 'c/6/d2', midi: 58, peak: 0.5 },
+  cuicaMute:     { name: 'Cuica, muted',     short: 'QM', key: 'b/4/x2', midi: 78, peak: 0.6, rec: { from: 'cuicaMute', db: 4 } },
+  cuicaOpen:     { name: 'Cuica, open',      short: 'QO', key: 'b/4/t2', midi: 79, peak: 0.6, rec: { from: 'cuicaOpen', db: 4 } }
 };
 export const isPercussion = s => s in PERCUSSION;
 
@@ -60,15 +74,17 @@ export const isPercussion = s => s in PERCUSSION;
 
 const buffers = {};          // sound name → decoded recording
 let loading = null;
+const strengths = new RecordedSet('percussion');      // the ones with several strengths
 
 /** Fetch and decode the recordings, once. Safe to call as often as you like. */
 export function loadPercussion() {
+  strengths.load();
   if (loading) return loading;
   // An offline context can decode audio without waiting for a tap on the
   // page, which the real one (audio.ctx) may need.
   const AC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
   const dec = new AC(1, 1, 44100);
-  loading = Promise.all(Object.entries(PERCUSSION).filter(([, p]) => !p.synth).map(async ([k]) => {
+  loading = Promise.all(Object.entries(PERCUSSION).filter(([, p]) => !p.synth && !p.rec).map(async ([k]) => {
     const res = await fetch(new URL(`../../sounds/percussion/${k}.flac`, import.meta.url));
     if (!res.ok) throw new Error(`${k}: ${res.status}`);
     buffers[k] = await dec.decodeAudioData(await res.arrayBuffer());
@@ -81,6 +97,12 @@ export function loadPercussion() {
    like the kit's drums. */
 for (const [k, p] of Object.entries(PERCUSSION)) {
   if (p.synth) continue;
+  if (p.rec) {
+    voices['perc:' + k] = (t, v) => {
+      if (!strengths.play(p.rec.from, t, v, p.rec)) tone(t, 'triangle', 700, 500, v * 0.3, 0.05);    // still loading
+    };
+    continue;
+  }
   voices['perc:' + k] = (t, v) => {
     const buf = buffers[k];
     if (!buf) {                       // still loading: a plain tick keeps the rhythm audible

@@ -386,8 +386,8 @@ export function notation(score, fromBar, toBar, want = () => true) {
       accentLow: lowest?.d === 'accent',
       grace: graced ? (graced.flam > 1 ? 'd' : 'f') : undefined, roll: rolled?.roll.k, hand: chord.find(n => n.hand)?.hand,
       ghost: chord.length > 0 && chord.every(n => n.d === 'ghost'),
-      open: chord.some(n => INSTRUMENTS[n.s]?.open),
-      choke: chord.some(n => n.ring != null && !INSTRUMENTS[n.s]?.open),     // (a hi-hat closing isn't a choke)
+      open: chord.some(n => INSTRUMENTS[n.s]?.open), half: chord.some(n => INSTRUMENTS[n.s]?.half),
+      choke: chord.some(n => n.ring != null && !INSTRUMENTS[n.s]?.open && !INSTRUMENTS[n.s]?.half),     // (a hi-hat closing isn't a choke)
       labels: [...new Set(chord.map(n => INSTRUMENTS[n.s]?.short).filter(Boolean))],
       dur: code === '4' ? 1 : 0.5
     });

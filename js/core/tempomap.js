@@ -55,7 +55,7 @@ export class Grid {
 
 /* How much each sound says about where the beat is. Kick and snare carry
    the time; hi-hats fill in the gaps between. */
-const WEIGHT = { kick: 1, snare: 1, rimshot: 1, crash: 1, sideStick: 0.8, hihat: 0.6, hihatOpen: 0.6, ride: 0.6, rideBell: 0.6 };
+const WEIGHT = { kick: 1, snare: 1, rimshot: 1, crash: 1, sideStick: 0.8, hihat: 0.6, hihatHalf: 0.6, hihatOpen: 0.6, ride: 0.6, rideBell: 0.6, rideCrash: 1, tomCrossStick: 0.8 };
 
 /**
  * Drum hits → when every beat happens.
