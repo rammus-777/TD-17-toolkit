@@ -254,6 +254,8 @@ export function rightSpeed(hits, song, duration) {
   const fits = x => fitSteady(hits, { bpm: song.bpm * x, offset: song.offset || 0 });
   let base = fits(1), grid, moved = false;
   if (base.v < 0.1) for (const x of [3 / 2, 4 / 3, 3 / 4, 2 / 3]) { const f = fits(x); if (f.v > 0.2 && f.v > base.v + 0.1) { base = f; moved = true; } }     // faster ones first: a slower one must be clearly better
+  // Slowed down to a crawl? Then it's the same beat counted in half notes: 110, not 55.
+  if (moved && base.bpm < 70) { const f = fitSteady(hits, { bpm: base.bpm * 2, offset: song.offset || 0 }); if (f.v > 0.2) base = f; }
   if (isSteady(hits, base)) grid = new Grid(base);
   else {
     // Not to a click: follow the beat instead.
@@ -262,12 +264,15 @@ export function rightSpeed(hits, song, duration) {
     grid = new Grid({ map: (other || r).map }); base = { ...base, bpm: other ? other.bpm : song.bpm }; moved = false;      // (mapFor() corrects this kind itself)
   }
   // Twice as fast? Two clues are needed: many hits fall between the 16ths, and the hits
-  // as a whole sit more neatly on a grid that's twice as fine. (A shuffle can show one of them, not both.)
+  // as a whole also sit neatly on a grid that's twice as fine. (Loose shuffles can look like that too, so not if triplets fit better.)
+  // Neatness on the finer grid is always spoiled by how loosely people play, and more so at a fast tempo. So it
+  // only has to beat the coarse grid, or reach 60% of what's possible when hits are about 18 ms off (as on a metal album).
   const neat = n => { let x = 0, y = 0; for (const h of drums) { const a = 2 * Math.PI * n * grid.beatAt(h.t); x += Math.cos(a); y += Math.sin(a); } return { v: Math.hypot(x, y) / drums.length, turn: Math.atan2(y, x) / (2 * Math.PI) }; };
   const now = neat(4), finer = neat(8);
   let on = 0, between = 0;
   for (const h of drums) { const x = grid.beatAt(h.t) * 8 - 2 * now.turn, k = Math.round(x); if (Math.abs(x - k) < 0.25) { on++; if (k % 2) between++; } }
-  if (base.bpm <= 150 && between / on > 0.25 && finer.v > now.v) { base = fitSteady(hits, { bpm: base.bpm * 2, offset: song.offset || 0 }); moved = true; }
+  const possible = Math.exp(-2 * (Math.PI * 8 * 0.018 * base.bpm / 60) ** 2);
+  if (base.bpm <= 150 && between / on > 0.2 && neat(3).v < Math.max(now.v, finer.v) && finer.v > Math.min(now.v, 0.6 * possible)) { base = fitSteady(hits, { bpm: base.bpm * 2, offset: song.offset || 0 }); moved = true; }
   return moved ? { bpm: base.bpm, offset: base.offset } : null;
 }
 
@@ -297,11 +302,11 @@ function clock(hits, bpm) {
  * Was this recorded to a click at exactly this tempo? Then every stretch of the song
  * places its hits at the same spot of the grid, however loosely they're played. So compare
  * how neat the whole song is with how neat its 10-second pieces are on
- * their own. To a click they're nearly the same (0.8 or more on the metal album); with a band
- * that drifts, the pieces are neat but disagree with each other (0.3 or less).
+ * their own. To a click they're nearly the same (0.76 or more on a metal album); with a band
+ * that drifts, the pieces are neat but disagree with each other, so the whole is far less neat.
  *
- * It matters because following the beat through a fast, complex song isn't safe: on that
- * album the tracker slipped by a few beats in every song, mostly where the rhythm changed.
+ * It matters because following the beat through a fast, complex song isn't safe: the
+ * tracker slipped by a few beats in several of that album's songs, mostly where the rhythm changed.
  */
 function isSteady(hits, { bpm }) {
   const pieces = new Map(); for (const h of hits) { const k = Math.floor(h.t / 10); if (!pieces.has(k)) pieces.set(k, []); pieces.get(k).push(h); }

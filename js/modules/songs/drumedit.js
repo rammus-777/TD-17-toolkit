@@ -728,8 +728,9 @@ export class DrumPanel {
       const kit = hits.filter(h => !INSTRUMENTS[h.s]?.perc), duration = shift + channels[0].length / RATE;
       if (!loopOnly && !s.fixedTempo) {
         const one = s.oneSet || !guessed ? s.offset || 0 : null;
-        // Now that we know the hits: was the tempo counted at half (or 2/3) speed? Only ask about a tempo the app found itself.
-        const fix = s.bpmSource === 'detected from the audio' && !s.tempoMap && rightSpeed(hits, s, duration);
+        // Now that we know the hits: was the tempo counted at half (or 2/3) speed? Only ask about a tempo the app found itself,
+        // and not if you've already halved or doubled it: then you know better.
+        const fix = /^detected from/.test(s.bpmSource || '') && !/halved|doubled/.test(s.bpmSource) && !s.tempoMap && rightSpeed(hits, s, duration);
         if (fix) { Object.assign(s, fix, { bpmSource: 'corrected to fit the hits' }); this.useTempo(); }
         // Percussion counts too: congas keep time as well as a kit does.
         const map = mapFor(hits, s, duration, one);
