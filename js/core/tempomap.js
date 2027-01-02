@@ -333,7 +333,7 @@ export function rightSpeed(hits, song, duration) {
  * hits sit most neatly on the 16ths. Doubling a tempo also doubles its rounding
  * error, and at 200 BPM a tenth of a BPM adds up to a whole 16th within a song.
  */
-function fitSteady(hits, { bpm, offset }) {
+export function fitSteady(hits, { bpm, offset }) {
   let best = { v: -1 };
   for (let b = bpm * 0.995; b <= bpm * 1.005; b += 0.01) { const c = clock(hits, b); if (c.v > best.v) best = { ...c, b }; }
   // Clicks are nearly always set to a whole number, so prefer that if it fits as well (199.98 is really 200).

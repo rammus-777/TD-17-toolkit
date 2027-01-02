@@ -35,8 +35,9 @@
    ===================================================================== */
 
 import { store, esc } from '../../core/storage.js';
-import { media, unpackPCM } from '../../core/media.js';
-import { decodeFile, saveBlob, fileName, fmtTime, RATE, cssColor } from '../../core/audiofile.js';
+import { media } from '../../core/media.js';
+import { hear, soundOf, LATIN_READY } from './hear.js';
+import { saveBlob, fileName, fmtTime, RATE, cssColor } from '../../core/audiofile.js';
 import { detectTempo } from '../../core/bpm.js';
 import { Grid, mapFor, rightSpeed, sameMap, fitPart } from '../../core/tempomap.js';
 import { barsOf, beatInfo, nameOfMeter, gridFor, tempoOf, startTempoAt } from '../../core/meters.js';
@@ -51,8 +52,6 @@ import { LATIN_BOXES } from './transcribe-core.js';
 
 const RING_CHOICES = [[null, 'Let ring'], [0.25, '1/16 note'], [0.5, '1/8 note'], [1, '1 beat'], [2, '2 beats'], [4, '4 beats']];
 const UNDO_MAX = 100;
-// Set to false to hide the Latin percussion listener (its model file is then unused).
-const LATIN_READY = true;
 
 export class DrumPanel {
   /** box: the panel's element. ctx: { song, app, player, onChange(), wave }
@@ -758,9 +757,7 @@ export class DrumPanel {
     this.progressView();
     try {
       show(0, 'Reading the audio…');
-      let channels;
-      if (s.audio?.stems?.includes('drums')) channels = unpackPCM(await media.get(`${s.id}:stem:drums`));
-      else channels = (await decodeFile(await media.get(`${s.id}:original`))).channels;
+      let channels = await soundOf(s);
       let guessed = false;               // did we just work out the tempo ourselves?
       // The beat grid is needed to snap notes: detect it first if unknown.
       if (!s.bpm) {
@@ -780,20 +777,10 @@ export class DrumPanel {
         channels = channels.map(ch => ch.slice(i0, i1));
         shift = i0 / RATE; keep = [a, b];
       }
-      const worker = new Worker(new URL('./transcribe.worker.js', import.meta.url), { type: 'module' });
-      this.job = worker;
-      const result = await new Promise((ok, fail) => {
-        worker.onmessage = e => {
-          const m = e.data;
-          if (m.type === 'progress') show(m.done, m.done < 0.15 ? 'Listening…' : m.done < 0.95 ? 'Recognizing the drums…' : 'Putting it together…');
-          else if (m.type === 'result') ok(m); else if (m.type === 'error') fail(new Error(m.message));
-        };
-        worker.onerror = e => fail(new Error(e.message || 'the transcriber stopped unexpectedly'));
-        const [L, R] = channels.map(c => new Float32Array(c));
-        const latin = LATIN_READY ? s.latin || [] : [];
-        worker.postMessage({ left: L, right: R, latin, kit: !(s.noKit && latin.length) }, [L.buffer, R.buffer]);
-      });
-      worker.terminate(); this.job = null;
+      const ear = hear(channels, s, show);
+      this.job = { terminate: ear.stop };
+      const result = await ear.done;
+      this.job = null;
       let hits = result.hits.map(h => ({ ...h, t: h.t + shift }));
       if (keep) hits = hits.filter(h => h.t >= keep[0] - 0.02 && h.t < keep[1] - 0.02);
       // Did the band drift? Then follow it beat by beat (unless you asked for a fixed tempo).

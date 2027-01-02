@@ -23,7 +23,7 @@
    comparing transcriptions).
    ===================================================================== */
 
-import { Grid, mapFor } from '../../core/tempomap.js';
+import { Grid, mapFor, fitSteady } from '../../core/tempomap.js';
 import { barsOf, gridFor } from '../../core/meters.js';
 
 const DRUMS = { kick: 0, snare: 1, rimshot: 1 };
@@ -56,18 +56,28 @@ export function lineUp(charts, hits, song, duration, barLen = 4) {
   hits = all.filter(h => h.s in DRUMS);
   if (hits.length < 16 || !song.bpm) return null;
   let best = null, drifts = null; const scores = charts.map(() => 0);
+  const compare = (g, speed, step = STEP, least = 0) => {
+    const grid = song.tempos ? gridFor(song) : new Grid(g), heard = hits.map(h => ({ d: DRUMS[h.s], b: grid.beatAt(h.t) }));
+    charts.forEach((c, which) => {
+      const notes = onePerPlace(c.notes), fit = notes.length >= 16 && slide(notes, heard, grid.beatAt(duration), g.bpm, step);
+      if (!fit || fit.score < least) return;
+      scores[which] = Math.max(scores[which], fit.score);
+      if (!best || fit.score > best.score + 0.005) best = { ...fit, which, speed, grid, g, ...(step < STEP && { from: fit.from + lean(notes, heard, fit.from) }) };
+    });
+  };
   // First as the song counts now. If nothing fits and it's counted at one fixed tempo, perhaps the band drifts: then follow it.
   // With tempo changes you set yourself, the song's beats and bars are taken as they are.
   for (const follow of song.tempoMap ? [true] : song.tempos ? [false] : [false, true]) for (const speed of song.tempos ? [1] : SPEEDS) {
     if (follow && !song.tempoMap && (best?.score >= GOOD || !(drifts ??= !!mapFor(all, { bpm: song.bpm, offset: song.offset || 0, meter: [4, 4] }, duration)))) break;      // (mapFor gives nothing for a song played to a click)
     const g = speedOf(song, speed, all, duration, follow); if (!g) continue;
-    const grid = song.tempos ? gridFor(song) : new Grid(g), heard = hits.map(h => ({ d: DRUMS[h.s], b: grid.beatAt(h.t) }));
-    charts.forEach((c, which) => {
-      const notes = onePerPlace(c.notes), fit = notes.length >= 16 && slide(notes, heard, grid.beatAt(duration), g.bpm);
-      if (!fit) return;
-      scores[which] = Math.max(scores[which], fit.score);
-      if (!best || fit.score > best.score + 0.005) best = { ...fit, which, speed, grid, g };
-    });
+    compare(g, speed);
+  }
+  // If you typed the tempo, nobody has said yet where the beats fall. Then find that from the hits, and as it's only roughly
+  // right, slide the chart along in 32nds instead of beats, and then line it up exactly. Worth a try too if nothing fitted so far. More places
+  // to try means more chances of a lucky match (up to 0.45 on ten wrong songs), so here it has to fit a bit better.
+  if ((!song.offset || !(best?.score >= GOOD)) && !song.tempos && !song.tempoMap && !song.oneSet) for (const speed of SPEEDS) {
+    const g = speedOf(song, speed, all, duration, false); if (!g) continue;
+    const { bpm, offset } = fitSteady(all, g); compare({ bpm, offset, map: null }, speed, STEP / 8, GOOD + 0.05);
   }
   if (!best) return null;
   if (song.tempos) {
@@ -105,8 +115,18 @@ function onePerPlace(notes) {
   return [...seen.values()];
 }
 
-/** Slide the chart along, a beat at a time; the best place wins, the earliest on a tie. */
-function slide(notes, heard, end, bpm) {
+/** How far the hits are from the notes they match, in beats: the middle value, so a few wrong matches don't matter. */
+function lean(notes, heard, from) {
+  const off = [];
+  for (const { d, k } of notes) {
+    let near = 1; for (const h of heard) if (h.d === d) { const x = h.b - from - k / STEP; if (Math.abs(x) < Math.abs(near)) near = x; }
+    if (Math.abs(near) < 0.15) off.push(near);
+  }
+  return off.length ? off.sort((a, b) => a - b)[off.length >> 1] : 0;
+}
+
+/** Slide the chart along, a beat at a time (or another `step`); the best place wins, the earliest on a tie. */
+function slide(notes, heard, end, bpm, step) {
   // How far off a hit may be: 50 ms, but never more than half a 16th, or neighbors would count.
   const slack = Math.max(1, Math.round(Math.min(0.05 * bpm / 60, 0.125) * STEP)), before = 16 * STEP;     // (the recording may start up to 4 bars into the chart)
   const size = Math.ceil(Math.max(end, 0) * STEP) + 2 * before, at = [0, 1].map(() => new Uint8Array(size)), sum = new Uint32Array(size + 1);
@@ -118,7 +138,7 @@ function slide(notes, heard, end, bpm) {
   for (let i = 0; i < size; i++) sum[i + 1] += sum[i];
   const clip = k => Math.max(0, Math.min(size, k)), lo = Math.min(...notes.map(n => n.k)), hi = Math.max(...notes.map(n => n.k));
   let best = null;
-  for (let o = 0; o < size - before; o += STEP) {
+  for (let o = 0; o < size - before; o += step) {
     let hit = 0; for (const { d, k } of notes) if (at[d][o + k]) hit++;
     const inside = sum[clip(o + hi + slack + 1)] - sum[clip(o + lo - slack)];          // the recording's hits during the chart
     const score = 2 * hit / (notes.length + Math.max(inside, hit));

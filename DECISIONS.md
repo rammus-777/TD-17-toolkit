@@ -3,6 +3,24 @@
 Plain-language reasons behind the Toolkit's design, newest first.
 When something changes, add an entry rather than editing an old one.
 
+## January 2027: Adding a song from the Scanner
+
+**"Use it in a song" can make the song.** Before, a scan could only go to a song that was already in the library, so
+Ram had to leave the page. Now the list has "+ New song…", and that's what it starts on if no song has this chart or its name.
+It asks for a title and either the recording or a tempo, because the bars need one of them to know where to go.
+
+**With a recording, one button does everything:** it adds the song, listens to the drums, finds the tempo and the chart's
+first bar, and puts the drum part in. That's safe without asking again, since a new song has nothing to replace. If the
+chart isn't found in the recording, the song is still added and the chart waits for a bar number.
+"Find where it fits" listens by itself too, so an older song no longer has to be transcribed first.
+
+**A tempo you typed says nothing about where the beats fall,** so the chart is then tried in 32nd steps instead of
+beats, and the remainder is measured from the hits. Tested on three metal transcriptions with a typed tempo: bar 1 was within 3 ms.
+
+**Shared code:** `songs/create.js` makes songs and `songs/hear.js` runs the transcriber, for both the library and the Scanner.
+
+**Not tested:** Firefox, a real phone.
+
 ## January 2027: Spoken sticking taken out again
 
 After trying it, Ram found the voice far more distracting than helpful, so it's gone: the checkbox, the code and the sound files. The entry below
