@@ -25,7 +25,13 @@
                  after which it's choked
          pooled  true = a ghost note filled in by comparing repeated bars
                  (see ghosts.js), not one heard outright
+         flam    1 = flam, 2 = drag (soft grace notes just before it)
+         hand    'R' | 'L' (or 'F', 'B' for feet): the sticking, if known
+         roll    { k: slashes through the stem, n: strokes, len: beats }
        }]
+       low: true             accents on the lowest drum of a chord are drawn
+                             under the staff, each drum having its own (the
+                             scanner sets this for charts printed that way)
        spare: [notes]        filled-in ghost notes you've switched off
      }
 
@@ -45,7 +51,10 @@ export const FEELS = {
   4: { name: '16ths', cost: 0 },
   3: { name: 'Triplets', cost: 0.0012 },
   6: { name: '16th triplets', cost: 0.003 },
-  8: { name: '32nds', cost: 0.004 }
+  8: { name: '32nds', cost: 0.004 },
+  // Only from scanned charts: too rare to be worth guessing at in a recording.
+  5: { name: 'Quintuplets', cost: 1 },
+  7: { name: 'Septuplets', cost: 1 }
 };
 export const FEEL_ORDER = [4, 3, 6, 8];
 
@@ -202,6 +211,12 @@ export function setRing(score, ids, beats) {
     if (beats == null) delete n.ring; else n.ring = beats;
   }
 }
+export function setFlam(score, ids, count) { for (const n of score.notes) if (ids.has(n.id)) { if (count) n.flam = count; else delete n.flam; } }
+/** Change the tempo of a score that isn't tied to a recording (a scanned chart): the beats stay, the times move. */
+export function retempo(score, bpm) {
+  score.bpm = bpm;
+  for (const n of score.notes) n.t = secOfBeat(score, n.b);
+}
 /** Move notes by whole steps of their beat's feel (−1 = one step earlier). */
 export function move(score, ids, steps) {
   for (const n of score.notes) if (ids.has(n.id)) {
@@ -240,6 +255,9 @@ export function idsOfSound(score, s, from = -Infinity, to = Infinity) {
    NOTATION: bars of the score → notes for render.js
    ===================================================================== */
 
+// How high a sound sits on the staff, from its key ("g/5/x2" → octave 5, note g).
+const height = n => { const [k, o] = (INSTRUMENTS[n.s]?.key || 'c/5').split('/'); return +o * 7 + 'cdefgab'.indexOf(k[0]); };
+
 const CODE = { 1: ['16', false], 2: ['8', false], 3: ['8', true], 4: ['4', false] };
 
 /**
@@ -254,14 +272,19 @@ export function notation(score, fromBar, toBar, want = () => true) {
   const notes = [], ids = [];
   const push = (beat, code, dotted, tuplet, chord) => {
     const keys = [...new Set(chord.map(n => INSTRUMENTS[n.s]?.key || 'c/5'))];
+    // Which accent belongs above and which below? Only for charts that print them separately.
+    const lowest = score.low && keys.length > 1 ? chord.reduce((a, n) => height(n) < height(a) ? n : a) : null;
+    const graced = chord.find(n => n.flam), rolled = chord.find(n => n.roll);
     // Pattern beats are counted from the first bar shown.
     notes.push({
       i: notes.length, beat: r6(beat - b0), code, dotted, tuplet, rest: !chord.length,
       keys: chord.length ? keys : undefined,
-      accent: chord.some(n => n.d === 'accent'),
+      accent: chord.some(n => n.d === 'accent' && n !== lowest),
+      accentLow: lowest?.d === 'accent',
+      grace: graced ? (graced.flam > 1 ? 'd' : 'f') : undefined, roll: rolled?.roll.k, hand: chord.find(n => n.hand)?.hand,
       ghost: chord.length > 0 && chord.every(n => n.d === 'ghost'),
       open: chord.some(n => INSTRUMENTS[n.s]?.open),
-      choke: chord.some(n => n.ring != null),
+      choke: chord.some(n => n.ring != null && !INSTRUMENTS[n.s]?.open),     // (a hi-hat closing isn't a choke)
       labels: [...new Set(chord.map(n => INSTRUMENTS[n.s]?.short).filter(Boolean))],
       dur: code === '4' ? 1 : 0.5
     });
@@ -286,8 +309,8 @@ export function notation(score, fromBar, toBar, want = () => true) {
       });
     } else {
       // Triplets, 16th triplets and 32nds: one symbol per step.
-      const code = f === 3 ? '8' : f === 6 ? '16' : '32';
-      for (let i = 0; i < f; i++) push(k + i / f, code, false, f === 3 || f === 6 ? 3 : 0, slots[i]);
+      const code = f === 3 ? '8' : f === 8 ? '32' : '16';
+      for (let i = 0; i < f; i++) push(k + i / f, code, false, f === 3 || f === 6 ? 3 : f === 8 ? 0 : f, slots[i]);
     }
   }
   return { pattern: { notes, length: b1 - b0 }, ids };
@@ -327,6 +350,9 @@ export function toMidi(score, name = 'Drums') {
     const inst = INSTRUMENTS[n.s]; if (!inst) continue;
     const tick = Math.max(0, Math.round((n.b + lead) * PPQ));
     const vel = Math.max(1, Math.min(127, Math.round(n.v * 127)));
+    const early = Math.round(0.03 * PPQ / (grid.secAt(n.b + 1) - grid.secAt(n.b)));      // 30 ms, in ticks
+    for (let g = n.flam || 0; g > 0; g--) { const at = Math.max(0, tick - g * early); ev.push([at, 0x99, inst.midi, Math.max(1, Math.round(vel * 0.4))], [at + Math.max(1, early >> 1), 0x89, inst.midi, 0]); }
+    if (n.roll) for (let k = 1; k < n.roll.n; k++) { const at = tick + Math.round(k * n.roll.len / n.roll.n * PPQ); ev.push([at, 0x99, inst.midi, Math.max(1, Math.round(vel * 0.7))], [at + 20, 0x89, inst.midi, 0]); }
     const len = n.ring != null ? Math.max(1, Math.round(n.ring * PPQ)) : PPQ / 8;
     ev.push([tick, 0x99, inst.midi, vel], [tick + len, 0x89, inst.midi, 0]);
   }

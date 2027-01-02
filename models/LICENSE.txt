@@ -39,3 +39,10 @@ use only, share changes under the same license. Trained with:
 - For latin-*.onnx and drums-perc-*.onnx: single hits from the Versilian Community Sample
   Library (CC0) and the sound bank FluidR3 GM (MIT). No recording from
   these is contained in the model files.
+
+----------------------------------------------------------------------
+scanner.onnx
+
+The Scanner's reader, trained from scratch by tools/scanner/ on invented
+drum music drawn with open music fonts. It contains no fonts, and no book or
+photo was used to train it.

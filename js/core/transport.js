@@ -42,13 +42,14 @@ export class Transport extends EventTarget {
   /** Current position in beats (0 when stopped). */
   get beat() { return this.running ? this.beatAt(audio.now) : 0; }
 
-  start() {
+  /** Press Play. `beat`: where to start counting (a count-in starts before 0). */
+  start(beat = 0) {
     if (this.running) return;
     const ctx = audio.ensure();
     ctx.resume();
     this.anchorTime = ctx.currentTime + 0.08; // small gap so beat 0 isn't late
-    this.anchorBeat = 0;
-    this.scheduledTo = 0;
+    this.anchorBeat = beat;
+    this.scheduledTo = beat;
     this.running = true;
     this.timer = setInterval(() => this.tick(), 25);
     this.tick();

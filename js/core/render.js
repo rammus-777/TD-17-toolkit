@@ -134,6 +134,8 @@ function makeNote(Flow, n) {
     note.addModifier(group, 0);
   }
   if (n.accent) note.addModifier(new Flow.Articulation('a>').setPosition(Flow.Modifier.Position.ABOVE), 0);
+  // Some charts accent each drum of a chord on its own: the top one above, the bottom one below.
+  if (n.accentLow) note.addModifier(new Flow.Articulation('a>').setPosition(Flow.Modifier.Position.BELOW), 0);
   // Transcriptions: ghost notes in brackets, "o" over an open hi-hat, and
   // "choke" over a cymbal that's stopped rather than left to ring.
   if (n.ghost) Flow.Parenthesis.buildAndAttach([note]);
@@ -144,6 +146,7 @@ function makeNote(Flow, n) {
   for (const t of n.labels || []) note.addModifier(new Flow.Annotation(t).setVerticalJustification(Flow.Annotation.VerticalJustify.BOTTOM).setFont('Arial', 10, 'bold'), 0);
   if (n.diddle) note.addModifier(new Flow.Tremolo(1), 0);
   if (n.buzz) note.addModifier(new Flow.Tremolo(3), 0);
+  if (n.roll) note.addModifier(new Flow.Tremolo(n.roll), 0);       // from a scanned chart: as many slashes as printed
 
   // Sticking text: grace hand in lower case before the note ("lR"), or
   // after it for a malf ("Rl"), since the malf's grace note comes after.

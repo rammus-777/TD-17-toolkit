@@ -62,6 +62,11 @@ offline once it has been opened once.
 - **Backup**: save everything as one file and load it on another device.
   Loading keeps a copy of the old data so it can be undone.
 
+- **Scanner**: photos of printed drum music become notation you can play,
+  loop, correct, save as MIDI or copy to a song. Your photo is shown right
+  above the result, and bars that don't add up are listed for checking. Reads
+  standard and handwritten-style (jazz) music fonts on five-line staves.
+
 ## How the code is organised
 
 ```
@@ -83,7 +88,7 @@ js/core/                   shared machinery every section uses
   poly.js                  the polyrhythm layer
   practice.js              shared play button and practice-log panel
 js/modules/                one folder per section of the app
-  home/ rudiments/ techniques/ rhythm/ songs/ sounds/ log/ data/
+  home/ rudiments/ techniques/ rhythm/ songs/ scanner/ sounds/ log/ data/
   rudiments/data.js        the 40 PAS rudiments
   rudiments/hybrids.js     the 52 Vic Firth hybrids
 vendor/vexflow-bravura.js  notation library (MIT licence, bundled for offline use)

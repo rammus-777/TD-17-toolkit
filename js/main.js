@@ -24,11 +24,12 @@ import rudiments from './modules/rudiments/view.js';
 import techniques from './modules/techniques/view.js';
 import rhythm from './modules/rhythm/view.js';
 import songs from './modules/songs/view.js';
+import scanner from './modules/scanner/view.js';
 import sounds from './modules/sounds/view.js';
 import log from './modules/log/view.js';
 import data from './modules/data/view.js';
 
-const MODULES = { home, rudiments, techniques, rhythm, songs, sounds, log, data };
+const MODULES = { home, rudiments, techniques, rhythm, songs, scanner, sounds, log, data };
 
 load();
 syncKits();                          // your own drum kits join the built-in ones
