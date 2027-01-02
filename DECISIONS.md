@@ -34,12 +34,25 @@ complex songs. If one fixed tempo fits the whole song about as well as it fits e
 triplets, just because people don't play like machines. See "Why fast songs need more care" in
 `drumscore.js`. About 8 in 10 beats are now plain 16ths.
 
+**No notes where there are no drums.** One song ends with 90 seconds without drums, and got 270 notes
+there: a split drums stem still holds a whisper of the other instruments. Hits more than 35 dB under the song's
+middle hit are now left out (`audible` in `transcribe-core.js`). That drops 2 of the 8,470 hits found on the
+hand-annotated recordings.
+
 **PDFs open in the Scanner.** They're turned into pictures in the browser with Mozilla's PDF.js, then
 read like photos. It's 2.3 MB, so it's only downloaded when you first choose a PDF.
 
 **Guitar tabs are not drum music.** Tab lines fooled the staff finder. Anything with six lines is now skipped,
 and the Scanner says so. Guitar notes on normal staves are still read as if they were drums,
 because nothing on the page says which instrument it is.
+
+**Training on made-up blasts was tried, and not used.** Two versions of the drum model were trained further on
+made-up metal played by two sampled kits. On test clips with a third kit, gravity blasts at 213 and
+226 BPM went from about half or a third right to three quarters or more. On the real songs, though, both versions
+added doubtful hits: the first wrote snares on clicky kicks, and the second wrote 150 to 300
+extra crashes a song, most without the jump in high pitches a real crash makes. The first also lost a third
+of the ghost notes on the funk chart. Made-up clips alone aren't enough to judge by. It probably takes real
+metal recordings with a known drum part.
 
 **Still weak:** gravity blasts above about 200 BPM (the network itself misses most of the snare),
 toms in busy fills, and china against crash. A song has one meter in the app, so

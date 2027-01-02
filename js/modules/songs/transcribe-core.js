@@ -92,6 +92,18 @@ const LOOKALIKE = {};
 for (const s of ['congaSlap', 'congaHigh', 'congaLow', 'bongoHigh', 'bongoLow', 'timbaleHigh', 'timbaleLow']) LOOKALIKE[s] = ['tomHigh', 'tomMid', 'tomFloor', 'sideStick'];
 for (const s of ['cowbell', 'agogoHigh', 'agogoLow', 'claves', 'woodblockHigh']) LOOKALIKE[s] = ['rideBell', 'sideStick', 'tomHigh'];
 LOOKALIKE.claves.push('rimshot');   // in tests, claves were often heard as a rimshot too
+/**
+ * Leave out "hits" where the drums are practically silent. In a passage without drums, a split
+ * drums stem still holds a whisper of the other instruments. The models judge the shape of
+ * a sound more than its level, so they hear drums in it. One test song ended with 90 seconds of
+ * music without drums, and got 270 notes there.
+ * The limit is 35 dB (about 1/56 of the height of the wave) under the song's middle hit.
+ * Real ghost notes are well above that: of 8,470 hits found on 23 hand-annotated recordings, it drops 2.
+ */
+export function audible(hits) {
+  const loud = hits.map(h => h.loud).sort((a, b) => a - b), least = (loud[loud.length >> 1] || 0) / 56;
+  return hits.filter(h => h.loud >= least);
+}
 /** Kit hits + percussion hits → one list, without the mistaken doubles. */
 export function merge(kit, latin) {
   const kept = kit.filter(k => !latin.some(p => Math.abs(p.t - k.t) <= 0.03 && LOOKALIKE[p.s]?.includes(k.s)));
