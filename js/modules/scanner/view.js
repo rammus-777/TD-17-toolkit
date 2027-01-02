@@ -23,10 +23,9 @@
 import { store, esc, save, fmtDay } from '../../core/storage.js';
 import { media, newId } from '../../core/media.js';
 import { KIT_SOUNDS, PERC_SOUNDS, INSTRUMENTS } from '../../core/kit.js';
-import { Grid } from '../../core/tempomap.js';
 import { DrumPanel } from '../songs/drumedit.js';
 import { FinderPanel } from '../finder/panel.js';
-import { barsOf, shiftMeters } from '../../core/meters.js';
+import { barsOf, shiftMeters, shiftTempos, gridFor } from '../../core/meters.js';
 import { ChartPlayer } from './chartplayer.js';
 import * as chart from './chart.js';
 import { isPdf, pdfPages } from './pdf.js';
@@ -363,19 +362,28 @@ function drawAfter(s, score) {
       x.offset = fit.offset; x.oneSet = true;                       // (oneSet: transcribing again keeps beat 1 here)
       if (fit.map) { x.tempoMap = fit.map; delete x.fixedTempo; }
     }
-    const src = panel.score, grid = new Grid({ bpm: x.bpm, offset: x.offset || 0, map: x.tempoMap }), { meter, meters, beats: shift } = shiftMeters(src, fit ? fit.bar : (parseInt(q('#scBar').value) || 1) - 1);
+    const src = panel.score, by = fit ? fit.bar : (parseInt(q('#scBar').value) || 1) - 1, { meter, meters, beats: shift } = shiftMeters(src, by);
+    x.meter = meter; if (meters) x.meters = meters; else delete x.meters;
+    // Tempo changes: the song keeps its own if it has any (or follows the band). Otherwise it gets the chart's.
+    const fresh = !x.tempos && !x.tempoMap && src.tempos ? shiftTempos(src, by) : null;
+    if (fresh?.tempos) {
+      x.tempos = fresh.tempos;
+      // The recording's own starting tempo is more exact than the chart's. But if the app detected it and it's very
+      // different, it's probably the tempo of another passage.
+      if (/^(detected|corrected)/.test(x.bpmSource || '') && Math.abs(fresh.bpm / x.bpm - 1) > 0.1) { x.bpm = fresh.bpm; x.bpmSource = 'from the chart'; }
+    }
+    const grid = gridFor(x);
     const copy = { ...JSON.parse(JSON.stringify(src)), bpm: x.bpm, offset: x.offset || 0, source: CHART, feel: {}, meter };
     if (meters) copy.meters = meters; else delete copy.meters;
-    delete copy.scan; delete copy.chart; if (x.tempoMap) copy.map = x.tempoMap;
+    delete copy.scan; delete copy.chart; delete copy.tempos; if (x.tempos) copy.tempos = x.tempos; if (x.tempoMap) copy.map = x.tempoMap;
     for (const [k, f] of Object.entries(src.feel)) copy.feel[+k + shift] = f;
     for (const n of copy.notes) { n.b += shift; n.p = n.b; n.t = grid.secAt(n.b); }
     // The transcription is about to be replaced. Keep what was heard, so the chart can be lined up again after a correction.
     const heard = await hitsOf(x); if (heard) await media.put(`${x.id}:heard`, { hits: heard, duration: x.audio?.duration || 0 });
     await media.put(`${x.id}:drums`, copy);
-    x.meter = meter; if (meters) x.meters = meters; else delete x.meters;
     x.drums = { notes: copy.notes.length, made: Date.now() }; save();
     disarm();
-    msg.innerHTML = `Done. <a href="#songs/${x.id}/practice">Open ${esc(x.title)}</a>.${fit ? '' : ' If it starts in the wrong place, copy it again with another bar number.'}`;
+    msg.innerHTML = `Done. <a href="#songs/${x.id}/practice">Open ${esc(x.title)}</a>.${fresh?.tempos ? ' The song has the chart\'s tempo changes now. Open its meter and tempo form to fine-tune where they start.' : src.tempos ? ' The song kept its own tempo, not the chart\'s tempo changes.' : ''}${fit ? '' : ' If it starts in the wrong place, copy it again with another bar number.'}`;
   };
 }
 
@@ -406,6 +414,7 @@ async function findFit(s, song) {
   if (!fit || fit.score < GOOD) return say(`Couldn't find this chart in "${song.title}"${fit ? ` (at best ${Math.round(fit.heard * 100)}% of its kicks and snares were there)` : ''}. Is it the same version of the song? You can still type the bar number yourself.`);
   const mmss = t => `${t < 0 ? '−' : ''}${Math.floor(Math.abs(t) / 60)}:${(Math.abs(t) % 60).toFixed(1).padStart(4, '0')}`;
   const text = [`Found it: ${Math.round(fit.heard * 100)}% of the chart's kicks and snares are in the recording. Bar 1 starts at ${mmss(fit.at)}${fit.at < -0.3 ? ', so the recording starts a little way into the chart' : ''}.`];
+  if (Math.abs(fit.off || 0) > 0.2) text.push(`But its bars start ${Math.round(Math.abs(fit.off) * 10) / 10} beats ${fit.off > 0 ? 'after' : 'before'} the song's bar lines. Open the song and correct beat 1 or the tempo changes first.`);
   if (fit.speed !== 1) text.push(`The chart counts the song at ♩ = ${Math.round(fit.bpm)}, not ${Math.round(song.bpm)}. Copying changes that for the song too.`);
   if (ways.length > 1 && Math.abs(fit.scores[0] - fit.scores[1]) > 0.02) {
     const again = fit.which ? !c.again : c.again;

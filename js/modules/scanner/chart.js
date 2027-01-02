@@ -33,7 +33,7 @@
 
 import { INSTRUMENTS } from '../../core/kit.js';
 import { FEELS, fits } from '../songs/drumscore.js';
-import { barsOf, setMeter } from '../../core/meters.js';
+import { barsOf, setMeter, setTempo, tempoOf, gridFor } from '../../core/meters.js';
 import { route, asPrinted, spanOf } from './road.js';
 
 const r6 = x => Math.round(x * 1e6) / 1e6;
@@ -274,6 +274,16 @@ export function remake(score, printed, change) {
   const seen = new Set(); score.notes = notes.filter(n => { const k = n.s + '@' + n.b; if (seen.has(k)) return false; seen.add(k); return true; });
   score.feel = feel; score.meter = m.meter; if (m.meters) score.meters = m.meters; else delete score.meters;
   score.chart = now;
+  if (score.tempos) {
+    // Tempo changes you set stay with their printed bars: each bar keeps the tempo it had the same time through, or else any time.
+    const had = { bpm: score.bpm, tempos: score.tempos }; let t = null;
+    orderB.forEach(({ i, pass }, k) => {
+      const from = [orderA.findIndex(o => o.i === i && o.pass === pass), orderA.findIndex(o => o.i === i)].find(j => j >= 0), bpm = from == null ? null : tempoOf(had, from);
+      if (!t) t = { bpm: bpm ?? had.bpm }; else if (bpm && bpm !== tempoOf(t, k)) t = setTempo(t, k, bpm);
+    });
+    score.bpm = t.bpm; if (t.tempos) score.tempos = t.tempos; else delete score.tempos;
+    const grid = gridFor(score); for (const n of score.notes) n.t = grid.secAt(n.b);
+  }
 }
 
 /**
@@ -294,7 +304,7 @@ export function echo(before, score, order) {
       if (b === a || o.i !== i || moved[b] || old[b] !== old[a]) return;
       count++;
       for (const x of now(b)) gone.add(x.n);
-      for (const x of now(a)) { const beat = r6(B.start(b) + x.at); add.push({ ...x.n, id: ++id, b: beat, p: beat, t: beat * 60 / score.bpm }); }
+      for (const x of now(a)) { const beat = r6(B.start(b) + x.at); add.push({ ...x.n, id: ++id, b: beat, p: beat, t: gridFor(score).secAt(beat) }); }
       for (const k in feels(score, b)) delete score.feel[r6(B.start(b) + +k)];
       for (const [k, f] of Object.entries(feels(score, a))) score.feel[r6(B.start(b) + +k)] = f;
     });

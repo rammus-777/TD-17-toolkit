@@ -21,6 +21,10 @@
    With the click off, the song plays on its own: the metronome in the
    bottom bar, if running, keeps its own tempo and isn't touched.
 
+   WHEN THE TEMPO CHANGES DURING THE SONG (the band drifts, or you set tempo
+   changes) one BPM isn't enough for the clock, so it gets a "line": when every
+   beat of the song will sound. See lineFor() in core/tempomap.js.
+
    Where the bar lines are, in a song that changes meter, comes from
    core/meters.js: the click gets the song's list of bars.
 
@@ -33,6 +37,7 @@
 import SignalsmithStretch from '../../../vendor/signalsmith/SignalsmithStretch.mjs';
 import { audio } from '../../core/audio.js';
 import { RATE } from '../../core/audiofile.js';
+import { lineFor } from '../../core/tempomap.js';
 
 const LEAD = 0.12;        // seconds between pressing Play and the first sound
 export const MIN_RATE = 0.5, MAX_RATE = 1.25;
@@ -110,10 +115,15 @@ export class SongPlayer extends EventTarget {
   }
 
   get beat() { return this._beat; }
-  // Changed while playing (you added a meter change): the click follows from the next bar on.
-  set beat(b) { this._beat = b; if (b && this.playing && this.usedClock) { this.app.click.follow(b); this.app.refreshBar?.(); } }
+  // Changed while playing (you added a meter or tempo change): the click follows right away.
+  set beat(b) {
+    const old = this._beat; this._beat = b;
+    if (!b || !this.playing || !this.usedClock) return;
+    this.app.click.follow(b); this.app.refreshBar?.();
+    if (old && old.grid !== b.grid && (old.grid.varied || b.grid.varied)) { const t = Math.max(audio.now, this.anchor.out); this._alignClock(t, this.position(t)); }
+  }
   beatOf(sec) { return this.beat ? this.beat.grid.beatAt(sec) : 0; }
-  /** The song's own tempo at a moment (it only varies if the song has a tempo map). */
+  /** The song's own tempo at a moment. */
   bpmOf(sec) { return this.beat.grid.bpmAt(sec); }
 
   async play(from = this.pausedAt) {
@@ -155,7 +165,7 @@ export class SongPlayer extends EventTarget {
     this.node.schedule({ output: t, input: sec, rate: this.rate });
     this.anchor = { out: t, in: sec };
     this._planWrap();
-    if (this.usedClock) this._alignClock(t, sec);
+    if (this.usedClock) this._alignClock(t, sec, true);
   }
 
   setRate(r) {
@@ -190,26 +200,17 @@ export class SongPlayer extends EventTarget {
     click.enabled = this.click;
     click.forceUntil = this.countIn ? this.beatOf(from) : 0;
     if (!transport.running) { this.startedClock = true; transport.start(0, true); }      // (quiet: or beat 0 would click a moment before the song's first beat)
-    this._alignClock(t0, from);
+    this._alignClock(t0, from, true);
   }
 
-  _alignClock(t, sec) {
-    const { transport } = this.app;
+  /** "At audio time t, the song is at `sec`." jump: not where it would have been anyway. */
+  _alignClock(t, sec, jump = false) {
+    const { transport } = this.app, { grid } = this.beat;
     this._settingTempo = true;
     transport.setBpm(this.bpmOf(sec) * this.rate, true);
     this._settingTempo = false;
-    transport.align(t, this.beatOf(sec));
-  }
-
-  // The band speeds up and slows down (the song has a tempo map): keep the
-  // shared clock on the song's beats, checking 40 times a second.
-  _followBand(now) {
-    const { transport } = this.app, { out } = this.anchor;
-    // Before `out` (a count-in, or the moment before a loop repeats) we count toward the spot where the song comes in.
-    const t = Math.max(now, out), sec = now < out ? this.anchor.in : this.position(now);
-    if (transport.steer(t, this.beatOf(sec), this.bpmOf(sec) * this.rate)) {
-      this._settingTempo = true; transport.dispatchEvent(new Event('tempo')); this._settingTempo = false;
-    }
+    if (grid.varied) transport.follow(lineFor(grid, { out: t, sec, rate: this.rate }), jump);
+    else transport.align(t, this.beatOf(sec));
   }
 
   _stopClock() {
@@ -250,15 +251,21 @@ export class SongPlayer extends EventTarget {
       if (this.beat && this.usedClock) {
         // The end of the loop and its start are the same moment from here on. (A bar of 7/8 is 3.5
         // beats, so this must work for any length, not just whole beats.)
-        const beats = this.beatOf(b) - this.beatOf(a), whole = Math.round(beats);
-        this.app.transport.relabel(Math.abs(beats - whole) < 0.02 ? whole : beats);
+        const { transport } = this.app, { grid } = this.beat, beats = this.beatOf(b) - this.beatOf(a), whole = Math.round(beats);
+        if (grid.varied) transport.follow(lineFor(grid, { out: tw, sec: a, rate: this.rate, lead: b }));
+        else transport.relabel(Math.abs(beats - whole) < 0.02 ? whole : beats);
         this.app.click.forceUntil = -Infinity; this.app.click.countIn = null;       // the count-in is over
       }
       this.anchor = { out: tw, in: a };
       this._planWrap();
       this.dispatchEvent(new Event('wrap'));
     }
-    if (this.beat?.grid.map && this.usedClock) this._followBand(now);
+    // The bottom bar shows the tempo of this moment. (`anchor.in` while the count-in still plays.)
+    if (this.beat?.grid.varied && this.usedClock) {
+      this._settingTempo = true;
+      this.app.transport.show(this.bpmOf(now < this.anchor.out ? this.anchor.in : this.position(now)) * this.rate);
+      this._settingTempo = false;
+    }
     if (!this.loop.on && this.position(now) >= this.duration) {
       this.pause(); this.pausedAt = 0;
       this.dispatchEvent(new Event('ended'));

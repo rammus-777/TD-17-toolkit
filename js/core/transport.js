@@ -13,6 +13,10 @@
    seconds with timeAt(). Tempo changes re-anchor the conversion at "now",
    so a tempo change never makes the music jump.
 
+   A song whose tempo changes brings its own conversion, a "line" (made by
+   lineFor() in tempomap.js). Notes are scheduled a moment ahead, so the clock must
+   know about a jump in tempo before it happens, not when it does.
+
    THE SCHEDULER LOOP (the standard Web Audio technique)
    Every 25 ms a timer wakes up and asks each layer for the notes falling
    in the next 120 ms. Those notes are then scheduled at exact times on
@@ -32,12 +36,13 @@ export class Transport extends EventTarget {
     this.anchorTime = 0;     // audio time at which...
     this.anchorBeat = 0;     // ...this beat position happened
     this.scheduledTo = 0;    // beat up to which notes are already scheduled
+    this.line = null;        // { timeAt(beat), beatAt(time) } while a song with a changing tempo plays
   }
 
   add(layer) { this.layers.push(layer); return layer; }
 
-  beatAt(time) { return this.anchorBeat + (time - this.anchorTime) * this.bpm / 60; }
-  timeAt(beat) { return this.anchorTime + (beat - this.anchorBeat) * 60 / this.bpm; }
+  beatAt(time) { return this.line ? this.line.beatAt(time) : this.anchorBeat + (time - this.anchorTime) * this.bpm / 60; }
+  timeAt(beat) { return this.line ? this.line.timeAt(beat) : this.anchorTime + (beat - this.anchorBeat) * 60 / this.bpm; }
 
   /** Current position in beats (0 when stopped). */
   get beat() { return this.running ? this.beatAt(audio.now) : 0; }
@@ -49,7 +54,7 @@ export class Transport extends EventTarget {
     const ctx = audio.ensure();
     ctx.resume();
     this.anchorTime = ctx.currentTime + 0.08; // small gap so beat 0 isn't late
-    this.anchorBeat = beat;
+    this.anchorBeat = beat; this.line = null;
     this.scheduledTo = beat;
     this.running = true;
     this.timer = setInterval(() => this.tick(), 25);
@@ -61,7 +66,7 @@ export class Transport extends EventTarget {
   stop() {
     if (!this.running) return;
     clearInterval(this.timer);
-    this.running = false;
+    this.running = false; this.line = null;
     for (const l of this.layers) l.reset?.();
     this._keepScreenOn(false);
     this.dispatchEvent(new Event('state'));
@@ -88,18 +93,23 @@ export class Transport extends EventTarget {
       "at audio time `time`, we're at beat `beat`". Notes already
       scheduled stay; new ones follow the new grid. */
   align(time, beat) {
-    this.anchorTime = time; this.anchorBeat = beat;
+    this.anchorTime = time; this.anchorBeat = beat; this.line = null;
     this.scheduledTo = this.beatAt(audio.now);   // schedule from now on, on the new grid
   }
 
-  /** Gently follow a song whose tempo drifts: "at audio time `time` we're at
-      beat `beat`, going at `bpm`". Called many times a second while such a
-      song plays. Unlike align(), what's already scheduled is remembered, so
-      nothing sounds twice. Returns true if the shown tempo changed. */
-  steer(time, beat, bpm) {
-    const shown = Math.round(this.bpm);
-    this.anchorTime = time; this.anchorBeat = beat; this.bpm = bpm;
-    return Math.round(bpm) !== shown;
+  /** Follow a song whose tempo changes, along `line`, until stop() or align().
+      jump: we're going to another place in the song, so schedule from now on.
+      Otherwise the same music goes on (a loop repeats, or the speed changed), and what's
+      already scheduled is remembered, so that nothing sounds twice. */
+  follow(line, jump = false) {
+    const t = jump ? audio.now : this.timeAt(this.scheduledTo);
+    this.line = line; this.scheduledTo = line.beatAt(t);
+  }
+  /** While following a line: the tempo to show in the bottom bar. It doesn't move any beats. */
+  show(bpm) {
+    const changed = Math.round(bpm) !== Math.round(this.bpm);
+    this.bpm = bpm;
+    if (changed) this.dispatchEvent(new Event('tempo'));
   }
 
   /** Renumber the beats without moving them in time (a song loop jumped

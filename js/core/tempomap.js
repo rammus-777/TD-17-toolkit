@@ -14,20 +14,36 @@
    `first` is the number of the first beat in the list (beat 0 is beat 1 of
    bar 1; a pickup before it counts backward).
 
+   The third kind is a song with tempo changes set by hand: 120 BPM, and
+   from bar 33 on 150. Its tempo is steady between the changes, so it's
+   described by "knots": the points where one straight stretch meets the
+   next. core/meters.js works them out, because changes hang on bar numbers.
+
    Grid hides the difference. It answers "which beat is at 12.3 seconds?"
-   and "when is beat 40?" for both kinds of song, so no other part of the
-   app needs to know which kind it has.
+   and "when is beat 40?" for all three kinds of song, so no other part of
+   the app needs to know which kind it has.
 
    trackBeats() makes a map from the drum hits the transcriber heard.
    ===================================================================== */
 
-/** Converts between seconds and beats. Without a map it's plain arithmetic. */
+/** Converts between seconds and beats. Without a map or knots it's plain arithmetic. */
 export class Grid {
-  constructor({ bpm, offset = 0, map = null }) {
+  /** knots: [{ beat, sec, per: seconds per beat from here on, bpm: the tempo to show }], in order */
+  constructor({ bpm, offset = 0, map = null, knots = null }) {
     this.bpm = bpm; this.offset = offset;
     this.map = map?.times?.length > 1 ? map : null;
+    this.knots = knots?.length > 1 ? knots : null;
+  }
+  /** Does the tempo change anywhere? */
+  get varied() { return !!(this.map || this.knots); }
+  // The stretch that holds a beat or a moment (key: 'beat' or 'sec'). Before the first one, the first one counts.
+  _knot(key, x) {
+    const k = this.knots; let lo = 0, hi = k.length - 1;
+    while (lo < hi) { const m = (lo + hi + 1) >> 1; if (k[m][key] <= x) lo = m; else hi = m - 1; }
+    return k[lo];
   }
   beatAt(sec) {
+    if (this.knots) { const k = this._knot('sec', sec); return k.beat + (sec - k.sec) / k.per; }
     if (!this.map) return (sec - this.offset) * this.bpm / 60;
     const { first, times: t } = this.map, n = t.length;
     // Before the first or after the last known beat: carry on at the nearest tempo.
@@ -38,6 +54,7 @@ export class Grid {
     return first + lo + (sec - t[lo]) / (t[hi] - t[lo]);
   }
   secAt(beat) {
+    if (this.knots) { const k = this._knot('beat', beat); return k.sec + (beat - k.beat) * k.per; }
     if (!this.map) return this.offset + beat * 60 / this.bpm;
     const { first, times: t } = this.map, n = t.length, k = beat - first;
     const i = Math.max(0, Math.min(n - 2, Math.floor(k)));
@@ -46,11 +63,31 @@ export class Grid {
   /** The tempo around one moment: the average over the nearest two bars or so,
       since single beats jitter too much to be worth showing. */
   bpmAt(sec) {
+    if (this.knots) return this._knot('sec', sec + 1e-6).bpm;      // (a hair after, so that the first moment of a change shows the new tempo)
     if (!this.map) return this.bpm;
     const t = this.map.times, k = this.beatAt(sec) - this.map.first;
     const a = Math.max(0, Math.min(t.length - 9, Math.floor(k) - 4)), b = Math.min(t.length - 1, a + 8);
     return 60 * (b - a) / (t[b] - t[a]);
   }
+}
+
+/**
+ * A line for the shared clock to follow (see follow() in transport.js), for a song whose tempo
+ * isn't the same throughout: when each beat will sound, as far ahead as you like.
+ *   out, sec   at audio time `out`, the song is at `sec` seconds …
+ *   rate       … and plays at this speed (1 = as recorded)
+ *   lead       what comes just before that moment. At a loop's repeat: the second where the loop
+ *              ends, so the last clicks keep the tempo they had. Otherwise it's a count-in, at
+ *              the tempo the song comes in with.
+ */
+export function lineFor(grid, { out, sec, rate, lead = null }) {
+  const b0 = grid.beatAt(sec), per = 60 / (grid.bpmAt(sec) * rate), end = lead == null ? 0 : grid.beatAt(lead);
+  return {
+    timeAt: b => b >= b0 - 1e-9 ? out + (grid.secAt(b) - sec) / rate
+      : lead == null ? out - (b0 - b) * per : out - (lead - grid.secAt(end - (b0 - b))) / rate,
+    beatAt: t => t >= out ? grid.beatAt(sec + (t - out) * rate)
+      : lead == null ? b0 - (out - t) / per : b0 - (end - grid.beatAt(lead - (out - t) * rate))
+  };
 }
 
 /* How much each sound says about where the beat is. Kick and snare carry
@@ -311,6 +348,24 @@ function clock(hits, bpm) {
   let x = 0, y = 0;
   for (const h of hits) { const a = 2 * Math.PI * 4 * h.t * bpm / 60; x += Math.cos(a); y += Math.sin(a); }
   return { v: hits.length ? Math.hypot(x, y) / hits.length : 0, turn: Math.atan2(y, x) / (2 * Math.PI) };
+}
+
+/**
+ * Fine-tune one stretch of a song with tempo changes. You typed or tapped about `bpm`, starting
+ * around `at`: which tempo within 2%, and which exact start, put the hits most neatly on
+ * the 16ths? The start moves by half a 16th at the most, so get that close first.
+ *   hits  only those of this stretch
+ * Returns { bpm, at, v: how neatly it fits, 0 to 1 }, or null with too few hits to tell.
+ */
+export function fitPart(hits, bpm, at) {
+  if (hits.length < 16) return null;
+  const from = hits.map(h => ({ ...h, t: h.t - at })), fit = b => ({ ...clock(from, b), b });
+  let best = { v: -1 };
+  for (let i = -200; i <= 200; i++) { const c = fit(bpm * (1 + i / 10000)); if (c.v > best.v) best = c; }
+  // A click is nearly always set to a whole number: prefer that if it fits as well.
+  const whole = fit(Math.round(best.b));
+  if (Math.abs(whole.b - best.b) < 0.3 && whole.v > 0.97 * best.v) best = whole;
+  return { bpm: Math.round(best.b * 100) / 100, at: at + best.turn * 15 / best.b, v: best.v };
 }
 
 /**

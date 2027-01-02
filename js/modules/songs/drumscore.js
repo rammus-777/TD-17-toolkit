@@ -9,6 +9,8 @@
        bpm, offset, meter    the song's beat grid when it was made
        meters                where the meter changes, if it does (see
                              core/meters.js); otherwise absent
+       tempos                where the tempo changes, if you set that (see
+                             core/meters.js); otherwise absent
        map                   when each beat happens, if the band's tempo
                              drifts (see core/tempomap.js); otherwise absent
        feel: { 12: 3, … }    per beat: how it's divided (see FEELS);
@@ -60,8 +62,7 @@
    ===================================================================== */
 
 import { INSTRUMENTS, ALL_SOUNDS } from '../../core/kit.js';
-import { Grid } from '../../core/tempomap.js';
-import { barsOf, sameMeters } from '../../core/meters.js';
+import { barsOf, sameMeters, sameTempos, gridFor } from '../../core/meters.js';
 
 /* How a beat can be divided. `cost` is a small penalty that keeps the
    snapping on simpler divisions unless the hits really need a finer one. */
@@ -84,13 +85,8 @@ const r6 = x => Math.round(x * 1e6) / 1e6;
 export const fits = (f, len) => f * len > 0.999 && Math.abs(f * len - Math.round(f * len)) < 1e-6;
 export const feelsFor = len => FEEL_ORDER.filter(f => fits(f, len));
 export const feelOf = (score, k) => score.feel[k] || 4;
-// Seconds ↔ beats. The Grid is kept beside the score, not in it, so it isn't saved.
-const grids = new WeakMap();
-export function gridOf(score) {
-  let g = grids.get(score);
-  if (!g || g.bpm !== score.bpm || g.offset !== score.offset || g.map !== (score.map || null)) grids.set(score, g = new Grid(score));
-  return g;
-}
+// Seconds ↔ beats.
+export const gridOf = gridFor;
 export const beatOfSec = (score, sec) => gridOf(score).beatAt(sec);
 export const secOfBeat = (score, b) => gridOf(score).secAt(b);
 
@@ -103,9 +99,10 @@ export const secOfBeat = (score, b) => gridOf(score).secAt(b);
  * Each hit: { t: seconds, s: sound, vel: how hard (the model's guess, 0–1),
  * loud: how loud the recording is at that moment }.
  */
-export function fromHits(hits, { bpm, offset, meter, meters, map }) {
+export function fromHits(hits, { bpm, offset, meter, meters, tempos, map }) {
   const score = { v: 2, bpm, offset, meter: meter || [4, 4], feel: {}, notes: [], made: Date.now() };
   if (meters) score.meters = meters;
+  if (tempos) score.tempos = tempos;
   if (map) score.map = map;
   /* Accents and ghost notes are relative: a ghost note is quiet compared
      with THIS song's usual snare hit, not with some fixed level. So find
@@ -152,16 +149,23 @@ const cellOf = (score, p) => barsOf(score).cellAt(p + 1 / 16);
 
 /** Choose each beat's feel from its hits and snap every note. */
 export function snapAll(score) {
-  const strict = strictness(score.bpm), lag = lean(score, strict);
-  for (const n of [...score.notes, ...(score.spare || [])]) n.p = r6(n.p - (lag.get(cellOf(score, n.p).k) || 0));
   score.feel = {};
-  for (const { k, len, notes: ns } of perBeat(score)) {
-    const f = bestFeel(ns.map(n => n.p - k), strict, len).f;
+  snapSome(score, score.notes, score.spare);
+}
+// The same for some of the notes. `spare`: notes that are switched off, to be moved along.
+function snapSome(score, notes, spare = []) {
+  const lag = lean(score, notes);
+  for (const n of [...notes, ...spare]) n.p = r6(n.p - (lag.get(cellOf(score, n.p).k) || 0));
+  for (const { k, len, notes: ns } of perBeat(score, notes)) {
+    const f = bestFeel(ns.map(n => n.p - k), strictness(bpmOf(score, k)), len).f;
     if (f !== 4) score.feel[k] = f;
     for (const n of ns) n.b = snap(n.p, k, f);
   }
   dedupe(score);
 }
+
+// The tempo at a beat. (With a map, tempos of single beats wobble too much to use, so it's the average.)
+const bpmOf = (score, k) => score.tempos ? gridOf(score).bpmAt(secOfBeat(score, k)) : score.bpm;
 
 // The beats that have notes: [{ k: where it starts, len, notes }]
 function perBeat(score, notes = score.notes) {
@@ -212,17 +216,19 @@ function bestFeel(rel, strict, len = 1) {
  * than just averaging how late the hits are, matters for shuffles: their late second note
  * is part of the rhythm, and an average would take it for a band dragging.
  */
-function lean(score, strict) {
+function lean(score, some) {
   const AROUND = 4, STEPS = 8, KEEP = 4;               // KEEP: how much no lean at all is preferred
-  const most = Math.min(0.1, 0.03 * score.bpm / 60);   // (0.1 beat at the most: a 32nd is 0.125)
-  const beats = perBeat(score).sort((a, b) => a.k - b.k).map(({ k, len, notes }) => ({ k, len, rel: notes.map(n => n.p - k) }));
-  const cost = beats.map(({ len, rel }) => Array.from({ length: 2 * STEPS + 1 }, (_, i) => {
+  const beats = perBeat(score, some).sort((a, b) => a.k - b.k).map(({ k, len, notes }) => {
+    const bpm = bpmOf(score, k);
+    return { k, len, rel: notes.map(n => n.p - k), strict: strictness(bpm), most: Math.min(0.1, 0.03 * bpm / 60) };      // (most: 0.1 beat, because a 32nd is 0.125)
+  });
+  const cost = beats.map(({ len, rel, strict, most }) => Array.from({ length: 2 * STEPS + 1 }, (_, i) => {
     const d = most * (i / STEPS - 1);
     return bestFeel(rel.map(r => r - d), strict, len).cost;
   }));
   const out = new Map();
   let lo = 0, hi = 0;                                  // beats[lo … hi-1] are the ones around this one
-  for (const { k } of beats) {
+  for (const { k, most } of beats) {
     while (beats[lo].k < k - AROUND) lo++;
     while (hi < beats.length && beats[hi].k <= k + AROUND) hi++;
     let best = Infinity;
@@ -250,12 +256,38 @@ function dedupe(score) {
 }
 
 /** The song's tempo or first beat changed: put every note back where it was heard, on the new grid. */
-export function regrid(score, { bpm, offset, meter, meters, map }) {
+export function regrid(score, { bpm, offset, meter, meters, tempos, map }) {
   Object.assign(score, { v: 2, bpm, offset, meter: meter || score.meter });
   if (meters) score.meters = meters; else delete score.meters;
+  if (tempos) score.tempos = tempos; else delete score.tempos;
   if (map) score.map = map; else delete score.map;
   for (const n of [...score.notes, ...(score.spare || [])]) n.p = r6(beatOfSec(score, n.t));
   snapAll(score);
+}
+
+/**
+ * You changed the tempo somewhere, or the meter of a song with tempo changes. What was played
+ * stays at its moment in the recording, and the beats move under it. Up to the change nothing
+ * is different, so those beats are left exactly as they are, edits included. The
+ * notes after it are snapped again, from where they were heard.
+ *   x  the song: { bpm, offset, meter, meters, tempos, tempoMap }
+ * In a part that came from a chart it's the other way around: the beats are what's printed, so
+ * those stay and the notes move in time.
+ */
+export function setTiming(score, x) {
+  const old = gridOf(score), print = score.scan || score.source === 'scanned chart';
+  if (!sameMeters(score, x)) setMeters(score, { meter: x.meter || [4, 4], meters: x.meters });
+  score.bpm = x.bpm; score.offset = x.offset || 0;
+  if (x.tempos) score.tempos = x.tempos; else delete score.tempos;
+  if (x.tempoMap) score.map = x.tempoMap; else delete score.map;
+  const now = gridOf(score), all = [...score.notes, ...(score.spare || [])];
+  if (print) { for (const n of all) n.t = now.secAt(n.b); return; }
+  const still = b => Math.abs(now.beatAt(old.secAt(b)) - b) < 1e-5;
+  const same = p => { const { k, len } = cellOf(score, p); return still(k) && still(k + len); };
+  for (const k in score.feel) if (!same(+k)) delete score.feel[k];
+  const moved = new Set(all.filter(n => !same(n.p)));
+  for (const n of moved) n.p = r6(now.beatAt(n.t));
+  snapSome(score, score.notes.filter(n => moved.has(n)), (score.spare || []).filter(n => moved.has(n)));
 }
 
 /**
@@ -273,10 +305,10 @@ export function setMeters(score, { meter, meters }) {
   const now = barsOf(score), same = b => { const a = was(b), c = now.cellAt(b); return a.k === c.k && a.len === c.len; };
   score.feel = {};
   for (const k in feel) if (same(+k)) score.feel[k] = feel[k];
-  const strict = strictness(score.bpm), moved = score.notes.filter(n => !same(n.p + 1 / 16));
+  const moved = score.notes.filter(n => !same(n.p + 1 / 16));
   for (const { k, len, notes } of perBeat(score, moved)) {
     const on = f => fits(f, len) && notes.every(n => Math.abs((n.p - k) * f - Math.round((n.p - k) * f)) < 1e-5);
-    const f = [4, 3, 6, 8, 5, 7].find(on) || bestFeel(notes.map(n => n.p - k), strict, len).f;
+    const f = [4, 3, 6, 8, 5, 7].find(on) || bestFeel(notes.map(n => n.p - k), strictness(bpmOf(score, k)), len).f;
     if (f !== 4) score.feel[k] = f;
     for (const n of notes) n.b = snap(n.p, k, f);
   }
@@ -289,7 +321,7 @@ export function upgrade(score) {
   if (odd) setMeters(score, score); else score.v = 2;
   return odd;
 }
-export { sameMeters };
+export { sameMeters, sameTempos };
 
 /* =====================================================================
    EDITING (each returns nothing; the editor keeps undo snapshots)
@@ -313,11 +345,6 @@ export function setRing(score, ids, beats) {
   }
 }
 export function setFlam(score, ids, count) { for (const n of score.notes) if (ids.has(n.id)) { if (count) n.flam = count; else delete n.flam; } }
-/** Change the tempo of a score that isn't tied to a recording (a scanned chart): the beats stay, the times move. */
-export function retempo(score, bpm) {
-  score.bpm = bpm;
-  for (const n of score.notes) n.t = secOfBeat(score, n.b);
-}
 /** Move notes by whole steps of their beat's feel (−1 = one step earlier). */
 export function move(score, ids, steps) {
   for (const n of score.notes) if (ids.has(n.id)) {
@@ -365,12 +392,14 @@ const CODE = { 1: ['16', false], 2: ['8', false], 3: ['8', true], 4: ['4', false
 /**
  * Bars [fromBar, toBar) → { pattern: { notes, length, bars }, ids: [[noteIds] per pattern note] }
  * Bar 0 starts at beat 0 (the song's first downbeat). pattern.bars lists each bar's start, length
- * and meter, since they can differ.
+ * and meter, since they can differ, and a new tempo.
  * `want` picks which notes to include (default: all of them).
  */
 export function notation(score, fromBar, toBar, want = () => true) {
   const all = barsOf(score), b0 = all.start(fromBar), b1 = all.start(toBar), bars = [], cells = [];
-  for (let b = fromBar; b < toBar; b++) { bars.push({ start: r6(all.start(b) - b0), len: all.len(b), meter: all.meterOf(b) }); cells.push(...all.cells(b)); }
+  // `bpm` is there where the tempo changes, and in bar 1 of a song that has changes.
+  const tempo = b => !score.tempos ? undefined : b === 0 ? score.bpm : score.tempos.find(c => c.bar === b)?.bpm;
+  for (let b = fromBar; b < toBar; b++) { bars.push({ start: r6(all.start(b) - b0), len: all.len(b), meter: all.meterOf(b), bpm: tempo(b) }); cells.push(...all.cells(b)); }
   const inRange = score.notes.filter(n => n.b >= b0 - 1e-6 && n.b < b1 - 1e-6 && want(n));
   const notes = [], ids = [];
   const push = (beat, code, dotted, tuplet, chord) => {
@@ -470,6 +499,8 @@ export function toMidi(score, name = 'Drums') {
     const end = score.notes.length ? score.notes[score.notes.length - 1].b + 1 : 0;
     for (let k = Math.ceil(-lead); k <= end; k++) ev.push([Math.max(0, Math.round((k + lead) * PPQ)), 0x51, tempoBytes(grid.secAt(k + 1) - grid.secAt(k))]);
   }
+  // Tempo changes you set: one at each.
+  for (const k of grid.knots || []) { const at = Math.round((k.beat + lead) * PPQ); if (at > 0) ev.push([at, 0x51, tempoBytes(k.per)]); }
   const signature = ([num, den]) => [num, Math.round(Math.log2(den)), 24, 8];
   meta(0x58, signature(score.meter));
   // Meter changes. The file starts where the recording starts, which is rarely on a bar line, so the
