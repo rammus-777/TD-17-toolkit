@@ -103,7 +103,7 @@ export function symbols(y, cols) {
 
 /* A symbol counts when it's more likely than not. A fainter one (down to 15%)
    is kept as a "maybe": rhythm() may use it if the bar doesn't add up without. */
-const SURE = 0.5;
+const SURE = 0.5, CLEAR = 3;
 
 /**
  * One line's symbols → its bars, rhythm included.
@@ -180,7 +180,9 @@ function solve(items, total, single) {
   for (const s of items) {
     // What could this symbol do to each voice?
     const opts = []; const note = s.kind === NOTE;
-    const miss = -Math.log(Math.max(1e-3, 1 - s.p)), take = -Math.log(s.p);
+    /* Leaving out a note that's plainly there costs extra. Without that, three quick triplets with an overlooked "3"
+       were made to fit by dropping one of them: cheaper than doubting the missing "3" on all three. */
+    const miss = -Math.log(Math.max(1e-3, 1 - s.p)) + (note && s.p > 0.85 ? CLEAR : 0), take = -Math.log(s.p);
     if (!note) {
       const r = readings(s.len, s.dot, s.tup);
       for (const a of r) opts.push(single || s.kind === REST_U ? { u: a, cost: a.cost } : { d: a, cost: a.cost });
@@ -199,7 +201,7 @@ function solve(items, total, single) {
     const next = [];
     for (const p of paths) {
       // Leave it out (a smudge that looked like a symbol).
-      if (miss < 7) next.push({ ...p, cost: p.cost + miss + (s.p >= SURE ? 1 : 0), odd: p.odd + (s.p >= SURE ? 1 : 0), at: [...p.at, null], rd: [...p.rd, null] });
+      if (miss < 7 + CLEAR) next.push({ ...p, cost: p.cost + miss + (s.p >= SURE ? 1 : 0), odd: p.odd + (s.p >= SURE ? 1 : 0), at: [...p.at, null], rd: [...p.rd, null] });
       for (const o of opts) {
         // It starts where its voice is free. When two voices meet here but don't agree, or a
         // voice left a gap (books often skip its rests), that costs something.

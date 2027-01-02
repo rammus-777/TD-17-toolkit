@@ -35,6 +35,10 @@ python train.py fit   data/ reader.pt 50         # train for 50 minutes
 python export_onnx.py reader.pt ../../models/scanner.onnx
 ```
 
+To teach it something new without starting over, draw it in `engrave.py`, make a few thousand new lines, and give
+`fit` the last model as a starting point (`python train.py fit data/ new.pt 25 old.pt`). If the new one gets worse at old
+things, average the two models' numbers: that kept the gains and undid most of the loss (70% new, 30% old in January 2027).
+
 All fonts are open: SIL Open Font License, except Gonville (its own license,
 with no restrictions) and Roboto Slab (Apache 2.0). They're only used for drawing and aren't
 included in the network.

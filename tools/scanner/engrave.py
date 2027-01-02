@@ -119,8 +119,9 @@ class Style:
 def _b(t): return [(x.rstrip('.').split('t')[0].split('q')[0], x.count('.'), 3 if 't' in x else 5 if 'q' in x else 0) for x in t.split()]
 CUTS = [_b(x) for x in ['4', '8 8', '16 16 16 16', '8 16 16', '16 16 8', '16 8 16', '8. 16', '16 8.', '8t 8t 8t', '4t 8t', '8t 4t',
                         '16t 16t 16t 8', '8 16t 16t 16t', '16t 16t 16t 16t 16t 16t', '32 32 32 32 32 32 32 32', '16 16 16 32 32',
-                        '16 32 32 8', '8 32 32 32 32', '16q 16q 16q 16q 16q', '8 16 32 32', '32 32 16 8', '16t 16t 16t 16 16', '16 16 16t 16t 16t', '8. 32 32']]
-CUTW = [10, 14, 16, 14, 14, 6, 7, 3, 9, 3, 1.5, 2, 2, 2, 1, 2, 1, 1, .6, 1, .8, .8, .8, .7]
+                        '16 32 32 8', '8 32 32 32 32', '16q 16q 16q 16q 16q', '8 16 32 32', '32 32 16 8', '16t 16t 16t 16 16', '16 16 16t 16t 16t', '8. 32 32',
+                        '8. 32t 32t 32t', '8 32t 32t 32t 16', '8 16 32t 32t 32t', '32t 32t 32t 16 8', '16 32t 32t 32t 8']]     # quick triplets squeezed in before a stroke
+CUTW = [10, 14, 16, 14, 14, 6, 7, 3, 9, 3, 1.5, 2, 2, 2, 1, 2, 1, 1, .6, 1, .8, .8, .8, .7, 1, .5, .5, .5, .5]
 COMPOUND = [_b(x) for x in ['8 8 8', '4 8', '8 4', '4.', '8 16 16 8', '16 16 8 8', '16 16 16 16 16 16', '8 8 16 16', '8. 16 8', '4 16 16']]
 VAL = {'1': 4, '2': 2, '4': 1, '8': .5, '16': .25, '32': .125}
 
@@ -158,10 +159,13 @@ def chord(r, st, which):
     hat = (st.hh, 'x'); sn = (st.sn, 'black'); kick = (st.kick, 'black'); foot = (st.foot, 'x')
     tom = (r.choice([7, 6, 3, 3, 4, 2]), 'black'); crash = (st.crash, st.crashhead); ride = (st.ride, st.ridehead)
     odd = (r.randint(LO, HI), r.choice(HEADS[1:7] + ['star']))
+    # Snare and a tom hit together, as rock and metal fills do. The first version never drew this, so the
+    # reader had learned that "a head right under the snare" can't be: it dropped every floor tom in such a chord.
+    both = [sn, tom]
     if which == 'down': c = r.choices([[kick], [foot], [kick, foot], [odd]], [10, 4, 1, .5])[0]
-    elif which == 'top': c = r.choices([[hat], [hat, sn], [sn], [ride], [ride, sn], [crash], [tom], [crash, sn], [tom, tom], [odd], [(st.sn, 'x')], [(r.choice([9, 10]), 'triangle')]], [14, 8, 8, 4, 2, 2, 5, 1, .6, 2, .6, .6])[0]
-    else: c = r.choices([[hat], [hat, sn], [sn], [hat, kick], [kick], [ride], [ride, kick], [crash, kick], [tom], [hat, sn, kick], [crash, sn], [sn, foot], [foot], [tom, kick], [odd, odd], [odd, kick]],
-                        [14, 10, 12, 12, 8, 3, 2, 4, 5, 1.5, 1, 1, 1, 1, 1, 1])[0]
+    elif which == 'top': c = r.choices([[hat], [hat, sn], [sn], [ride], [ride, sn], [crash], [tom], [crash, sn], [tom, tom], [odd], [(st.sn, 'x')], [(r.choice([9, 10]), 'triangle')], both], [14, 8, 8, 4, 2, 2, 5, 1, .6, 2, .6, .6, 3.5])[0]
+    else: c = r.choices([[hat], [hat, sn], [sn], [hat, kick], [kick], [ride], [ride, kick], [crash, kick], [tom], [hat, sn, kick], [crash, sn], [sn, foot], [foot], [tom, kick], [odd, odd], [odd, kick], both, both + [kick]],
+                        [14, 10, 12, 12, 8, 3, 2, 4, 5, 1.5, 1, 1, 1, 1, 1, 1, 4, 1])[0]
     return sorted({p: h for p, h in c}.items())
 
 
