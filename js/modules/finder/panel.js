@@ -20,7 +20,7 @@ const SURE = {
   likely: ['Likely', 'The best explanation for these notes, but not the only one.'],
   fits: ['Could be', 'The notes fit, but other techniques sound the same.']
 };
-const WHAT = { traditional: '16ths', skank: '16ths', bomb: '16ths on the kick', hammer: '8ths', gravity: '16ths', 'kick-16ths': '16ths', 'kick-triplets': '16th triplets', gallop: '16ths' };
+const WHAT = { traditional: '16ths', skank: '16ths', bomb: '16ths on the kick', hammer: '8ths', gravity: '16ths', 'kick-16ths': '16ths', 'kick-gaps': '16ths', blast: '16ths', 'kick-triplets': '16th triplets', gallop: '16ths' };
 const SHOWN = 24;                                   // passages listed before "Show all"
 
 export class FinderPanel {
@@ -55,6 +55,8 @@ export class FinderPanel {
     if (n) return `${n} fast strokes`;
     if (g.kind === 'roll') return 'Roll';
     if (g.kind === 'kick-16ths') return 'Double bass: 16ths';
+    if (g.kind === 'kick-gaps') return 'Double bass with gaps';
+    if (g.kind === 'blast') return 'Blast beat, type unclear';
     if (g.kind === 'kick-triplets') return 'Double bass: triplets';
     return g.name || g.items[0].name;
   }
@@ -104,7 +106,7 @@ export class FinderPanel {
       <div class="fhead"><b>${esc(this.title(g))}</b> <span class="tag sure-${g.sure}" title="${SURE[g.sure][1]}">${SURE[g.sure][0]}</span>${g.practicing ? '<span class="tag">You practice this</span>' : ''}</div>
       <div class="strip" aria-hidden="true">${g.list.map(f => `<i style="left:${at(f.from).toFixed(2)}%;width:${Math.max(0.5, at(f.to) - at(f.from)).toFixed(2)}%"></i>`).join('')}</div>
       <p>${esc(fast.why)} ${speed}${slow ? ' That\'s slower than the 180 BPM usually called a blast beat.' : ''} ${compare}</p>
-      <p class="fprac">${g.items.length > 1 ? 'Could be' : 'Practice'}: ${links(g.items)}${feet.length ? `<br><span class="hint">Foot technique can't be heard. These would work:</span> ${links(feet)}` : ''}</p>
+      <p class="fprac">${g.items.length > 1 ? 'Could be' : 'Practice'}: ${links(g.items)}${feet.length ? `<br><span class="hint">${g.kind === 'traditional' ? 'Could also be:' : 'Foot technique can\'t be heard. These would work:'}</span> ${links(feet)}` : ''}</p>
       <details data-kind="${esc(g.kind)}" ${this.openKinds.has(g.kind) ? 'open' : ''}><summary>${g.list.length === 1 ? '1 passage: tap it' : `${g.list.length} passages: tap one`} to loop it</summary>
         <div class="passages">${shown.map(f => { const a = bar(f.from), z = Math.max(a, bar(f.to - 0.1)); return `<button data-f="${this.finds.indexOf(f)}" aria-pressed="false"><b>${a < one ? 'Pickup' : a === z ? `Bar ${a}` : `Bars ${a}–${z}`}</b><span>${this.scan ? '' : fmtTime(f.t0)}${f.ladder && WHAT[g.kind] ? ` ♩ = ${Math.round(f.ladder)}` : ''}</span></button>`; }).join('')}
         ${g.list.length > shown.length ? `<button data-all="${esc(g.kind)}">Show all ${g.list.length}</button>` : ''}</div></details>
