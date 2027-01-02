@@ -71,6 +71,7 @@ js/main.js                 starts everything and switches between sections
 js/core/                   shared machinery every section uses
   audio.js                 sound engine: synth drums and the click
   transport.js             the one clock: tempo, play/stop, scheduling
+  tempomap.js              the beats of a song whose tempo drifts
   metronome.js             the click layer and the bottom bar
   notation.js              the pattern language, strokes, the pattern player
   render.js                draws patterns as notation (uses VexFlow)

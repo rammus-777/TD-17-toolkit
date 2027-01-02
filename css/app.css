@@ -27,7 +27,8 @@ input[type=number]{width:5em}
 .trow label{display:flex;gap:8px;align-items:center}
 .trow .grow{flex:1 1 220px}.trow .grow input{flex:1}
 .chk{display:flex;gap:8px;align-items:center;min-height:44px}
-.chk input{width:20px;height:20px;accent-color:var(--red)}
+.chk[hidden]{display:none}
+.chk input{width:20px;height:20px;flex:none;accent-color:var(--red)}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 
 /* ---- header ---- */

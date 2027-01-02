@@ -90,6 +90,16 @@ export class Transport extends EventTarget {
     this.scheduledTo = this.beatAt(audio.now);   // schedule from now on, on the new grid
   }
 
+  /** Gently follow a song whose tempo drifts: "at audio time `time` we're at
+      beat `beat`, going at `bpm`". Called many times a second while such a
+      song plays. Unlike align(), what's already scheduled is remembered, so
+      nothing sounds twice. Returns true if the shown tempo changed. */
+  steer(time, beat, bpm) {
+    const shown = Math.round(this.bpm);
+    this.anchorTime = time; this.anchorBeat = beat; this.bpm = bpm;
+    return Math.round(bpm) !== shown;
+  }
+
   /** Renumber the beats without moving them in time (a song loop jumped
       back a whole number of beats: the clicks stay put, only "which beat
       of the bar" changes). */

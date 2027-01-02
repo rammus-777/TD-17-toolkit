@@ -1,0 +1,212 @@
+/* =====================================================================
+   tempomap.js — following a band that speeds up and slows down
+   ---------------------------------------------------------------------
+   WHY THIS EXISTS
+   The Toolkit used to describe a song's tempo with two numbers: BPM, and
+   when beat 1 happens. That's exact for music recorded to a click. A band
+   playing together drifts: on one funk recording we checked, the chorus
+   sits at 105 BPM and the verse pushes to 110. With one fixed tempo the
+   bar lines are a whole beat out within a minute, and a perfectly heard
+   drum part is then written in the wrong places.
+
+   A "tempo map" is the cure: simply a list of when every beat happens.
+       map = { first: -2, times: [0.31, 0.88, 1.44, …] }
+   `first` is the number of the first beat in the list (beat 0 is beat 1 of
+   bar 1; a pickup before it counts backward).
+
+   Grid hides the difference. It answers "which beat is at 12.3 seconds?"
+   and "when is beat 40?" for both kinds of song, so no other part of the
+   app needs to know which kind it has.
+
+   trackBeats() makes a map from the drum hits the transcriber heard.
+   ===================================================================== */
+
+/** Converts between seconds and beats. Without a map it's plain arithmetic. */
+export class Grid {
+  constructor({ bpm, offset = 0, map = null }) {
+    this.bpm = bpm; this.offset = offset;
+    this.map = map?.times?.length > 1 ? map : null;
+  }
+  beatAt(sec) {
+    if (!this.map) return (sec - this.offset) * this.bpm / 60;
+    const { first, times: t } = this.map, n = t.length;
+    // Before the first or after the last known beat: carry on at the nearest tempo.
+    if (sec <= t[0]) return first + (sec - t[0]) / (t[1] - t[0]);
+    if (sec >= t[n - 1]) return first + n - 1 + (sec - t[n - 1]) / (t[n - 1] - t[n - 2]);
+    let lo = 0, hi = n - 1;
+    while (hi - lo > 1) { const m = (lo + hi) >> 1; if (t[m] <= sec) lo = m; else hi = m; }
+    return first + lo + (sec - t[lo]) / (t[hi] - t[lo]);
+  }
+  secAt(beat) {
+    if (!this.map) return this.offset + beat * 60 / this.bpm;
+    const { first, times: t } = this.map, n = t.length, k = beat - first;
+    const i = Math.max(0, Math.min(n - 2, Math.floor(k)));
+    return t[i] + (k - i) * (t[i + 1] - t[i]);
+  }
+  /** The tempo around one moment: the average over the nearest two bars or so,
+      since single beats jitter too much to be worth showing. */
+  bpmAt(sec) {
+    if (!this.map) return this.bpm;
+    const t = this.map.times, k = this.beatAt(sec) - this.map.first;
+    const a = Math.max(0, Math.min(t.length - 9, Math.floor(k) - 4)), b = Math.min(t.length - 1, a + 8);
+    return 60 * (b - a) / (t[b] - t[a]);
+  }
+}
+
+/* How much each sound says about where the beat is. Kick and snare carry
+   the time; hi-hats fill in the gaps between. */
+const WEIGHT = { kick: 1, snare: 1, rimshot: 1, crash: 1, sideStick: 0.8, hihat: 0.6, hihatOpen: 0.6, ride: 0.6, rideBell: 0.6 };
+
+/**
+ * Drum hits → when every beat happens.
+ *   hits      [{ t, s, strength }] from the transcriber
+ *   guess     { bpm, offset } from the tempo detector: the map stays within
+ *             15% of this tempo
+ *   duration  of the song, in seconds
+ * Returns { map, low, high, drift } or null if there's too little to go on.
+ * low/high: the slowest and fastest stretch, in BPM. drift: the furthest (in
+ * beats) the music strays from the best single fixed tempo.
+ *
+ * HOW: every way of placing the beats is a path through the song, one step per
+ * beat. A path earns points when its beats, and the 8ths and 16ths
+ * between them, land on hits, and pays for changing speed. Working forward
+ * through the song and remembering only the best way to reach each moment
+ * finds the best path of all without trying them one by one ("dynamic programming").
+ */
+export function trackBeats(hits, guess, duration) {
+  if (hits.length < 16 || !guess?.bpm) return null;
+  const DT = 0.005, N = Math.ceil((duration + 1) / DT);      // work in steps of 5 ms
+  // Hits as a curve with a small hill around each one. The hill has a sharp
+  // tip (reward being exact) and a wide foot (so a near miss still pulls).
+  const env = new Float32Array(N + 400);
+  for (const h of hits) {
+    const c = h.t / DT, w = (WEIGHT[h.s] ?? 0.4) * Math.min(1, 0.4 + (h.strength ?? 0.6));
+    for (let i = Math.max(0, Math.round(c) - 16); i <= Math.round(c) + 16; i++) {
+      const d = (i - c) * DT, v = w * (0.7 * Math.exp(-0.5 * (d / 0.012) ** 2) + 0.3 * Math.exp(-0.5 * (d / 0.03) ** 2));
+      if (v > env[i]) env[i] = v;
+    }
+  }
+  const p0 = 60 / guess.bpm / DT, lo = Math.round(p0 * 0.87), P = Math.round(p0 * 1.15) - lo + 1;
+  // A beat's own spot counts most, then the 8th between, then the 16ths.
+  const SUB = [[0, 1], [0.5, 0.6], [0.25, 0.35], [0.75, 0.35]];
+  const best = new Float32Array(N * P).fill(-1e9), from = new Int8Array(N * P), FREE = 3 * p0;
+  const start = hits[0].t / DT;
+  for (let t = 0; t < N; t++) for (let p = 0; p < P; p++) {
+    const len = lo + p, s = t - len;
+    // Anywhere up to the first hits may be the first beat.
+    let b = t <= start + FREE ? 0 : -1e9, f = 9;
+    if (s >= 0) for (let d = -2; d <= 2; d++) {
+      const q = p + d; if (q < 0 || q >= P) continue;
+      const v = best[s * P + q] - 0.12 * Math.abs(d) - 0.05 * d * d;
+      if (v > b) { b = v; f = d; }
+    }
+    let gain = 0;
+    for (const [u, w] of SUB) gain += w * env[Math.round(t + u * len)];
+    best[t * P + p] = b + gain - 0.35; from[t * P + p] = f;
+  }
+  // Read the best path backward from its best end.
+  const last = hits[hits.length - 1].t / DT; let t = 0, p = 0, bv = -1e9;
+  for (let i = Math.max(0, Math.round(last - 2 * p0)); i < Math.min(N, last + p0); i++) for (let q = 0; q < P; q++) if (best[i * P + q] > bv) { bv = best[i * P + q]; t = i; p = q; }
+  let times = [];
+  for (;;) { times.push(t * DT); const f = from[t * P + p]; if (f === 9) break; t -= lo + p; p += f; if (t < 0) break; }
+  times.reverse();
+  if (times.length < 12) return null;
+  times = settle(times, hits);
+
+  // Carry the beats on to both ends of the recording.
+  const gap = (a, b) => (times[b] - times[a]) / (b - a), g0 = gap(0, Math.min(8, times.length - 1)), g1 = gap(Math.max(0, times.length - 9), times.length - 1);
+  while (times[0] - g0 > -0.05) times.unshift(times[0] - g0);
+  while (times[times.length - 1] + g1 < duration) times.push(times[times.length - 1] + g1);
+
+  // The steadiest view of the tempo is over 8 beats at a time.
+  const local = []; for (let i = 8; i < times.length; i += 4) local.push(480 / (times[i] - times[i - 8]));
+  // The best single tempo is the straight line through all the beats; drift is the furthest anything gets from it.
+  const n = times.length; let sx = 0, sy = 0, sxx = 0, sxy = 0;
+  times.forEach((y, x) => { sx += x; sy += y; sxx += x * x; sxy += x * y; });
+  const slope = (n * sxy - sx * sy) / (n * sxx - sx * sx), icpt = (sy - slope * sx) / n;
+  const drift = Math.max(...times.map((y, x) => Math.abs(y - icpt - slope * x))) / slope;
+  return { map: { first: 0, times: times.map(x => Math.round(x * 1e4) / 1e4) }, low: Math.min(...local), high: Math.max(...local), bpm: 60 / slope, drift };
+}
+
+/** Fine-tune: each beat moves to where the hits around it say it is (a straight-line fit over about a bar either side). */
+function settle(times, hits) {
+  for (let round = 0; round < 2; round++) {
+    const g = new Grid({ map: { first: 0, times } }), pts = [];
+    for (const h of hits) {
+      const b = g.beatAt(h.t), q = Math.round(b * 4) / 4;
+      if (Math.abs(b - q) < 0.09) pts.push([q, h.t, WEIGHT[h.s] ?? 0.4]);
+    }
+    let a = 0;
+    times = times.map((t0, k) => {
+      while (a < pts.length && pts[a][0] < k - 3) a++;
+      let n = 0, sx = 0, sy = 0, sxx = 0, sxy = 0;
+      for (let i = a; i < pts.length && pts[i][0] <= k + 3; i++) {
+        const [q, t, w0] = pts[i], x = q - k, w = w0 * (1 - Math.abs(x) / 3.5); n += w; sx += w * x; sy += w * t; sxx += w * x * x; sxy += w * x * t;
+      }
+      const den = n * sxx - sx * sx;
+      if (n < 2 || den < 0.05) return t0;
+      const t = (sy * sxx - sx * sxy) / den;
+      return Math.abs(t - t0) < 0.06 ? t : t0;
+    });
+    for (let i = 1; i < times.length; i++) if (times[i] <= times[i - 1] + 0.05) return times;   // never let beats cross
+  }
+  return times;
+}
+
+/**
+ * Number the beats so that beat 0 is the first beat of a bar.
+ * The kick usually marks "1", so the position in the bar with the most (and
+ * strongest) kicks wins, with crashes as a second clue. It's only a guess, which is
+ * why the song page lets you move beat 1.
+ */
+export function findOne(map, hits, beatsPerBar) {
+  const g = new Grid({ map }), votes = new Array(beatsPerBar).fill(0);
+  for (const h of hits) {
+    const w = { kick: 1, crash: 2.5, snare: -0.3 }[h.s]; if (!w) continue;
+    const b = g.beatAt(h.t), k = Math.round(b); if (Math.abs(b - k) > 0.12) continue;
+    votes[((k % beatsPerBar) + beatsPerBar) % beatsPerBar] += w * (h.strength ?? 1);
+  }
+  return startAt(map, votes.indexOf(Math.max(...votes)), beatsPerBar);
+}
+/**
+ * Renumber so a bar starts at `sec`. Nobody hits the spot exactly, so it moves to
+ * the nearest beat. If that's clearly too far, the tracker must have followed the
+ * 16ths between the beats, and the nearest 16th is used instead.
+ */
+export function setOne(map, sec, beatsPerBar) {
+  const k = new Grid({ map }).beatAt(sec) - map.first, near = Math.round(k);
+  return startAt(map, (Math.abs(k - near) < 0.17 ? near : Math.round(k * 4) / 4) + map.first, beatsPerBar);
+}
+// Renumber so that beat `k` starts a bar, and bar 1 is the first whole bar of the recording.
+function startAt(map, k, beatsPerBar) {
+  const before = (((k - map.first) % beatsPerBar) + beatsPerBar) % beatsPerBar;   // beats before the first bar line
+  return { ...map, first: before ? -before : 0 };
+}
+/** Move every beat earlier or later by the same amount. */
+export const shiftMap = (map, sec) => ({ ...map, times: map.times.map(t => Math.round((t + sec) * 1e4) / 1e4) });
+export const sameMap = (a, b) => (!a && !b) || (!!a && !!b && a.first === b.first && a.times.length === b.times.length && a.times[0] === b.times[0] && a.times.at(-1) === b.times.at(-1));
+
+/**
+ * Should this song use a tempo map? Only when a fixed tempo really drifts
+ * away from it: by more than a fifth of a beat (most of a 16th) at some point.
+ * Songs recorded to a click keep their single number. What counts is the gap
+ * GROWING. A gap that stays the same just means two opinions about where the
+ * beat is, and on test recordings the fixed tempo was usually right about that.
+ *   hits       from the transcriber (or the notes of a saved transcription)
+ *   song       { bpm, offset, meter }
+ *   one        when beat 1 is, if that's known; otherwise it's guessed
+ * Returns the map to store with the song ({ first, times, low, high }), or null.
+ */
+export function mapFor(hits, song, duration, one = null, always = false) {
+  const r = trackBeats(hits, song, duration); if (!r) return null;
+  const bpb = song.meter ? song.meter[0] * 4 / song.meter[1] : 4, fixed = new Grid(song);
+  // How far is each tracked beat from where the fixed tempo puts it? Averaged
+  // over 8 beats, so one loosely played bar doesn't count as drifting.
+  const from = hits[0].t, to = hits[hits.length - 1].t, off = [];
+  r.map.times.forEach((t, i) => { if (t > from && t < to) off.push(fixed.beatAt(t) - i); });
+  const calm = off.slice(7).map((_, i) => off.slice(i, i + 8).reduce((a, b) => a + b) / 8);
+  const mid = [...calm].sort((a, b) => a - b)[calm.length >> 1], worst = Math.max(0, ...calm.map(x => Math.abs(x - mid)));
+  if (!always && worst < 0.2) return null;
+  const map = one == null && Number.isInteger(bpb) ? findOne(r.map, hits, bpb) : setOne(r.map, one ?? song.offset ?? 0, bpb);
+  return { ...map, low: Math.round(r.low), high: Math.round(r.high) };
+}
