@@ -34,6 +34,8 @@ function beamGroup(meter) {
  *   repeat   false = no repeat signs (a transcription isn't a loop)
  *   firstBar the bar number of the first bar, shown above each line
  *   perLine  bars per line (default: as many as fit, min 300 px each)
+ *   grow     true = if a bar has more notes than fit, draw everything wider
+ *            (the page then scrolls sideways) instead of cutting it off
  */
 export function renderPattern(container, pattern, meter, opts = {}) {
   const repeat = opts.repeat !== false;
@@ -44,7 +46,7 @@ export function renderPattern(container, pattern, meter, opts = {}) {
   const { notes, length } = pattern;
   const barLen = meter[0] * 4 / meter[1];
   const bars = Math.max(1, Math.round(length / barLen));
-  const width = Math.max(300, container.clientWidth || 600);
+  const width = Math.max(300, opts.width || container.clientWidth || 600);
 
   // Lay out bars: all on one line when there's room, otherwise one per line.
   const perLine = opts.perLine || (width >= 300 * bars + 60 ? bars : Math.max(1, Math.floor((width - 60) / 300)));
@@ -54,6 +56,7 @@ export function renderPattern(container, pattern, meter, opts = {}) {
   renderer.resize(width, lines * lineH + 6);
   const ctx = renderer.getContext();
 
+  let short = 0;      // how many px the most crowded bar is short of
   const vfNotes = []; // index = note index in the pattern
   for (let b = 0; b < bars; b++) {
     const line = Math.floor(b / perLine), col = b % perLine;
@@ -103,7 +106,11 @@ export function renderPattern(container, pattern, meter, opts = {}) {
     voice.draw(ctx, stave);
     beams.forEach(bm => bm.setContext(ctx).draw());
     tuplets.forEach(t => t.setContext(ctx).draw());
+    if (sn.length) short = Math.max(short, sn[sn.length - 1].getAbsoluteX() + 24 - (x + w));
   }
+  // Only the drawing library knows how much room the notes need, so draw
+  // once, look, and draw again wider if a bar ran over. (Once more at most.)
+  if (opts.grow && short > 0 && !opts.width) return renderPattern(container, pattern, meter, { ...opts, width: width + Math.ceil(short) * perLine });
   // SVG element for each note, for highlighting during playback.
   return vfNotes.map(n => (n && n.getSVGElement ? n.getSVGElement() : null));
 }

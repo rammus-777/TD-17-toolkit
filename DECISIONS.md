@@ -3,6 +3,31 @@
 Plain-language reasons behind the Toolkit's design, newest first.
 When something changes, add an entry rather than editing an old one.
 
+## January 2027: Trying the Latin listener on a real album
+
+We tested on a mambo album. It has no answer key, so we
+estimated one from the sound: congas and bongos ring at a steady pitch, so a
+jump in just that pitch is almost certainly that drum. The music itself is
+not in this repository, and no model was trained on it.
+
+**"No drum kit in this song."** The drum model has never heard a conga, so
+it wrote 41 to 216 snare hits a minute on these songs. Skipping it is the
+honest fix, and makes it faster too.
+
+**Bongos are looked for above the congas.** They often hit together, the
+conga is louder, and its pitch was being taken for a low bongo.
+
+**We retrained on stems, and didn't use the result.** A model trained on
+percussion that had been through the stem splitter scored the same within
+about one point, so the published model stayed.
+
+**Crowded bars now widen and scroll** instead of being cut off.
+
+**Still open: the beat.** The app assumes one tempo per song. This band
+plays without a click, and a fixed grid slips by 1.4 to 4.6 beats within
+each song, so notes land in the wrong place on the page even when heard
+correctly.
+
 ## December 2026: Listening for Latin percussion, second try
 
 **You tick which Latin instruments a song has.** The listener learned from

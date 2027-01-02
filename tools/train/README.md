@@ -82,7 +82,7 @@ use a threshold of 0.4, the last uses the app's 0.3. That threshold and the rule
 for telling high from low were chosen on this same music; on the 40 clips held back
 from choosing the high/low rules, the last column is 0.71 and 0.81.
 
-**It has not been tested on real Latin recordings.** Weakest: triangle, guiro, low
+The app's threshold has since moved to 0.2; see the next section. Weakest: triangle, guiro, low
 bongo and agogo bells. On drum kits with no percussion it imagines about 39 hits a
 minute if everything is ticked, mostly high bongo and cowbell, which is why the app
 asks you to tick only what the song has.
@@ -90,3 +90,27 @@ asks you to tick only what the song has.
 What made the difference: practice clips where the instruments play their usual
 salsa parts together (round 2 in `6_latin_data.py`), and choosing high or low by
 comparing the hits within a song (`settlePairs` in `transcribe-core.js`).
+
+### On a real album, and on split stems
+
+Tested in January 2027 on eight songs by a live mambo band, split with the app's
+own stem splitter. No one has written down the right answers, so these compare the
+app with an estimate made from each drum's steady pitch (about 7,400 hits in seven
+songs; the eighth was too unclear). Treat them as a guide, not a grade.
+
+| Agreement with the estimate | Before | Now |
+|---|---|---|
+| High conga | 0.57 | 0.63 |
+| Low conga | 0.51 | 0.53 |
+| High bongo | 0.56 | 0.67 |
+| Low bongo | 0.21 | 0.45 |
+| All four | 0.47 | 0.58 |
+
+With known answers (recorded percussion mixed into the same band's music, then
+split; 80 clips): right sound 0.65 before, 0.67 now; right instrument 0.74, now
+0.76. The change is the threshold (0.3 to 0.2) and looking for bongos only above
+the congas' pitch. The threshold was chosen on these same tests; the bongo rule was
+chosen on four songs and then held up on three others (low bongo 0.20 to 0.47).
+
+A third round of training, on 560 clips put through the stem splitter, scored
+within about 0.01 of the current model, so it isn't used.

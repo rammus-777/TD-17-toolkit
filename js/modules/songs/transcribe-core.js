@@ -74,7 +74,7 @@ export const LATIN_SETS = [
   { id: 'agogo', name: 'Agogo bells', of: [8, 9] },
   { id: 'tambourine', name: 'Tambourine', of: [14] },
   { id: 'triangle', name: 'Triangle', of: [15] }
-].map(s => ({ ...s, min: 0.3 }));
+].map(s => ({ ...s, min: 0.2 }));
 /* The drum models have never heard of congas, so they call them toms (and a
    cowbell a ride bell). Where a percussion hit lands on the same moment as
    one of these, the drum hit is dropped. */
@@ -143,6 +143,7 @@ const PAIRS = [   // output numbers, and the range (Hz) to look for the pitch in
   { high: 3, low: 4, from: 220, to: 1500 },    // bongos
   { high: 5, low: 6, from: 150, to: 900 }      // timbales
 ];
+const CONGA_LOW = 2, BONGO_LOW = 4;
 const median = a => {
   const s = Float64Array.from(a).sort(), m = s.length >> 1;
   return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
@@ -168,7 +169,7 @@ function pitchAt(spec, frames, t, bands) {
   return sum / weight;
 }
 
-/** The best place to cut a list of pitches in two, or null if they don't form two groups. */
+/** Where to cut a list of pitches in two, and the upper group's middle; null if they don't form two groups. */
 function twoGroups(pitches) {
   if (pitches.length < 6) return null;           // too few to compare
   const s = Float64Array.from(pitches).sort(), n = s.length;
@@ -184,7 +185,7 @@ function twoGroups(pitches) {
   // Two drums means: at least 1.5 semitones apart, much further than each
   // group's own spread, and each with a fair share (20%) of the hits.
   if (gap < 1.5 || gap / spread < 5 || Math.min(i, n - i) / n < 0.2) return null;
-  return (s[i - 1] + s[i]) / 2;
+  return { cut: (s[i - 1] + s[i]) / 2, upper: mb };
 }
 
 /** Correct high/low in hits from decode() on the Latin model (changes them in place). */
@@ -193,11 +194,18 @@ export function settlePairs(hits, spec, frames) {
     let hz = 0; weights.forEach((w, b) => { hz += w * (start + b) * RATE / NFFT; });
     return { i, hz, semitone: 12 * Math.log2(Math.max(1, hz)) };
   });
+  /* Bongos are tuned above the congas, and the two often hit together. The
+     conga is louder, so its pitch would be taken for a low bongo. Once the
+     high conga's pitch is known (PAIRS has congas first), only look for
+     bongos from about half an octave above it. */
+  let conga = null;      // the high conga's pitch, in semitones
   for (const { high, low, from, to } of PAIRS) {
-    const bands = centers.filter(b => b.hz >= from && b.hz <= to);
+    const lowest = low === BONGO_LOW && conga !== null ? Math.max(from, 1.4 * 2 ** (conga / 12)) : from;
+    const bands = centers.filter(b => b.hz >= lowest && b.hz <= to);
     const mine = hits.filter(h => h.c === high || h.c === low).map(h => ({ h, p: pitchAt(spec, frames, h.t, bands) }));
-    const cut = twoGroups(mine.filter(m => m.p !== null).map(m => m.p));
-    if (cut !== null) for (const { h, p } of mine) if (p !== null) h.c = p > cut ? high : low;
+    const pitches = mine.filter(m => m.p !== null).map(m => m.p), groups = twoGroups(pitches);
+    if (low === CONGA_LOW && pitches.length >= 6) conga = groups ? groups.upper : median(pitches);
+    if (groups) for (const { h, p } of mine) if (p !== null) h.c = p > groups.cut ? high : low;
   }
   return hits;
 }
