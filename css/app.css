@@ -74,6 +74,11 @@ input[type=number]{width:5em}
 .check{max-width:68ch;margin:14px 0 0;padding:10px 14px;border-left:4px solid var(--red);background:var(--panel);border-radius:0 8px 8px 0}
 .source a{color:var(--red)}
 #rList h3,#tList h3{font:600 15px Barlow,sans-serif;color:var(--mute);margin:16px 0 4px}
+/* Techniques/Exercises: two groups (h3), each with smaller labels (h4) for suggested and yours */
+#tList h3{font:700 20px "Barlow Condensed",sans-serif;color:var(--ink);margin:20px 0 0}
+#tList h3:first-child{margin-top:4px}
+#tList h4{font:600 15px Barlow,sans-serif;color:var(--mute);margin:8px 0 4px}
+#tList .hint{margin:0;padding:2px 8px}
 #rList button,#tList button{display:flex;gap:10px;align-items:center;width:100%;text-align:left;border:0;background:none;padding:6px 8px}
 #rList button[aria-current=true],#tList button[aria-current=true]{background:var(--panel);font-weight:600}
 #rList .num,#tList .num{flex:none;width:2ch;text-align:right;color:var(--mute);font-size:14px}
@@ -148,6 +153,9 @@ a.mod:hover{outline:2px solid var(--red)}
 .tabs{display:flex;flex-wrap:wrap;gap:6px;margin:16px 0 4px}
 .tabs button[aria-selected=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .newbtn{width:100%;margin-top:12px;border-style:dashed}
+.newbtn+.newbtn{margin-top:8px}
+/* On a phone the picker is a short scrolling box. Here only the list scrolls, so the two "+ New" buttons under it are always in sight. */
+@media(max-width:800px){.picker.adds{max-height:none}.picker.adds #tList{position:relative;max-height:350px;overflow:auto}}
 .danger{color:var(--red);border-color:var(--red)}
 .ladder h2,.refs h2{margin-top:26px}
 .rungs{display:flex;flex-wrap:wrap;gap:6px}

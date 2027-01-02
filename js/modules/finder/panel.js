@@ -71,7 +71,7 @@ export class FinderPanel {
       <h2>Techniques in this ${this.scan ? 'chart' : 'song'}</h2>
       ${this.scan ? `<p><label>Tempo it's played at: ♩ = <input type="number" id="fTempo" min="20" max="400" inputmode="numeric" value="${this.song.tempo || ''}" placeholder="?"></label>
         <span class="hint">${this.song.tempo ? '' : 'Blast beats and double bass depend on speed, so type it for a better answer.'}</span></p>` : ''}
-      ${main.length ? `<ul class="finds">${main.map(g => this.card(g)).join('')}</ul>` : `<p class="hint">No blast beats, double bass, polyrhythms or techniques of your own found${rest.length ? '' : ', and no rudiments'}.</p>`}
+      ${main.length ? `<ul class="finds">${main.map(g => this.card(g)).join('')}</ul>` : `<p class="hint">No blast beats, double bass, polyrhythms, or techniques or exercises of your own found${rest.length ? '' : ', and no rudiments'}.</p>`}
       ${rest.length ? `<details class="findmore" ${inRest || this.restOpen ? 'open' : ''}><summary>Rudiments that would fit (${rest.length})</summary>
         <p class="hint">The rhythm${this.scan ? '' : ' and accents'} match these, so they're good places to practice them. Whether the drummer played them that way ${this.scan ? 'isn\'t printed' : 'can\'t be heard'}.</p>
         <ul class="finds">${rest.map(g => this.card(g)).join('')}</ul></details>` : ''}

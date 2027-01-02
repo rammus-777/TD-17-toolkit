@@ -20,15 +20,15 @@ offline once it has been opened once.
   Plays at any tempo with a count-in, joins a running metronome at the
   next bar line, highlights the note being played, and has a speed
   trainer that adds a few BPM every so many repeats.
-- **Techniques**: blast beats (traditional, skank, hammer, bomb, gravity),
+- **Techniques/Exercises**: blast beats (traditional, skank, hammer, bomb, gravity),
   double bass basics, and foot techniques (heel-up, swivel, heel-toe,
   slide) with a foot-position diagram that moves with the playback.
   All as kit notation, each with a speed ladder, sources and "find more"
-  searches. Add your own techniques with a
-  tap-to-fill drum grid.
+  searches. Add your own techniques and exercises with a
+  tap-to-fill drum grid; the list keeps the two apart.
 - **Drum kits** for grooves: Metal, Rock, Acoustic (recordings of a real jazz
   kit, about 4 MB, downloaded when you first choose it), 808 or Basic, chosen once for
-  the whole app (bottom bar → Sound settings, or next to Play in Techniques).
+  the whole app (bottom bar → Sound settings, or next to Play in Techniques/Exercises).
 - **Rhythm Lab**: polyrhythms (3:2, 4:3, 5:4, 7:4 … or any pair from 2 to
   9) as two click layers with their own sounds, a circle that shows where
   you are in the cycle, and a counting grid.

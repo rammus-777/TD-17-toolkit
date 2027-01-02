@@ -3,6 +3,20 @@
 Plain-language reasons behind the Toolkit's design, newest first.
 When something changes, add an entry rather than editing an old one.
 
+## January 2027: Techniques/Exercises
+
+**An exercise is a technique with a label.** Both have a name, notes, variants, a drum grid and a speed
+ladder, so they use the same editor and the same saved list, and an exercise carries `kind: 'exercise'`.
+The practice log, backups and the song finder read that list, so they work for exercises
+too. Anything saved before this has no label and counts as a technique.
+
+**The type can be changed in the editor,** so something saved as a technique can become an exercise.
+It keeps its id, and with it its logged sessions.
+
+**The address stays `#techniques`,** so old links and bookmarks still work.
+
+**Your own are listed A to Z.** The suggested ones keep their order, because it was chosen.
+
 ## January 2027: The recorded Acoustic kit
 
 The other kits are generated in code. That's small and always works, but cymbals, hi-hats and ghost notes
