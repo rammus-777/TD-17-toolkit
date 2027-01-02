@@ -111,8 +111,8 @@ function comb(smear, s) {
   return { w, h, d: out };
 }
 
-/** The distance between staff lines, in pixels, that fits the page best. */
-function findSpacing(ink) {
+/** The distances between staff lines, in pixels, that fit the page: best first, each clearly different from the ones before it. */
+function findSpacings(ink) {
   // Work on a narrowed copy: only every few columns matter for this question.
   const step = Math.max(4, Math.round(ink.w / 160));
   const W = ink.w, w = Math.floor(W / step);
@@ -120,7 +120,7 @@ function findSpacing(ink) {
   // of a row is one subtraction, however long the stretch.
   const sum = new Float64Array((W + 1) * ink.h);
   for (let y = 0; y < ink.h; y++) for (let x = 0, o = y * (W + 1); x < W; x++) sum[o + x + 1] = sum[o + x] + ink.d[y * W + x];
-  let best = null; const scores = [];
+  const scores = [];
   for (let s = 5; s <= Math.min(60, ink.h / 7); s *= 1.06) {
     const r = Math.round(1.5 * s), d = new Float32Array(w * ink.h);
     for (let y = 0; y < ink.h; y++) {
@@ -137,22 +137,46 @@ function findSpacing(ink) {
       const i = y * w + x, v = c.d[i];
       if (v > 0.1 && v >= c.d[i - w] && v > c.d[i + w]) tot += Math.min(0.6, v);
     }
-    scores.push([s, tot]);
-    if (!best || tot > best[1]) best = [s, tot];
+    if (tot > 3) scores.push([s, tot]);
   }
-  return best && best[1] > 3 ? best[0] : null;
+  scores.sort((a, b) => b[1] - a[1]);
+  const out = [];
+  // (A spacing with far fewer votes than the winner isn't worth the time.)
+  for (const [s, votes] of scores) if (votes > 0.25 * scores[0][1] && out.every(o => Math.abs(Math.log(s / o)) > 0.18)) out.push(s);
+  return out;
 }
 
 /* ---------------- step 3: follow each staff ---------------- */
 
 /**
- * Find the staves on a page. Returns [{ path: [{ x, y, s }], x0, x1 }], top to bottom,
- * where y is the middle line and s the line spacing at each x, in page pixels.
+ * Find the staves on a page. Returns { ink, spacing, tabs, staves: [{ path: [{ x, y, s }], x0, x1 }] },
+ * top to bottom, where y is the middle line and s the line spacing at each x, in page pixels.
+ *
+ * GUITAR TABLATURE looks like a staff too, but has six or more lines, usually
+ * further apart. It would win the "which spacing?" vote and hide the real
+ * staves. So: anything with a sixth line is set aside (and counted in `tabs`),
+ * and if that's what the page mostly held, we look again at the next best spacing.
+ * We also do that if the best spacing turns out to have no staves at all.
  */
 export function findStaves(gray) {
-  const ink = toInk(gray);
-  const s0 = findSpacing(ink);
-  if (!s0) return { ink, spacing: null, staves: [] };
+  const ink = toInk(gray), spacings = findSpacings(ink);
+  let tabs = 0;
+  for (const [i, s0] of spacings.slice(0, 4).entries()) {
+    // More than one second choice is only worth the time if there's tablature: then there's music here for certain.
+    if (i > 1 && !tabs) break;
+    // And without that proof a second choice has to look clearly like staves, or text and pictures without any music
+    // would end up with false ones: at least 30 spaces wide, and clear. (On test pages real staves scored 0.2 or more here.)
+    const wide = t => (t.x1 - t.x0) / t.path[0].s > 30;
+    const all = locate(ink, s0).filter(t => !i || (tabs ? t.clear > 0.04 : t.clear > 0.15 && wide(t))), staves = all.filter(t => !t.tab);
+    tabs = Math.max(tabs, all.length - staves.length);
+    // Nothing at all there: the vote was wrong. (Close-set beams on a page of 16ths can outvote thin staff lines.)
+    if (staves.length && staves.length >= all.length / 2) return { ink, spacing: s0, tabs, staves };
+  }
+  return { ink, spacing: spacings[0] || null, tabs, staves: [] };
+}
+
+/** All the staves whose lines are about `s0` pixels apart. `tab` marks the ones with a sixth line. */
+function locate(ink, s0) {
   // Everything below happens on a copy where lines are about 8 pixels apart.
   const k = 8 / s0, W = Math.round(ink.w * k), H = Math.round(ink.h * k);
   const small = resize(ink, W, H), smear = boxBlur(small, 12, 0);
@@ -211,13 +235,16 @@ export function findStaves(gray) {
     if (pts.length * STEP < 96 || mean < 0.12 || good.length < 0.6 * pts.length) continue;
     for (const part of cutAtGaps(smooth(pts), faint)) staves.push(part);
   }
-  const real = keepReal(staves.map(t => tidy(t.path, faint)).filter(t => t.clear));
+  let found = staves.map(t => tidy(t.path, faint));
+  // Only with at least one good staff on the page: looking further afield on a page of text turns lines of text into staves.
+  if (found.some(t => t.clear)) found = found.map((t, i) => tidy(staves[i].path, faint, [-2, 2], t.best));
+  const real = keepReal(found.filter(t => t.clear));
   findFaint(real, faint, H);
   const out = real.map(({ path, clear }) => {
     const p = path.map(q => ({ x: q.x / k, y: (q.y + 0.5) / k - 0.5, s: q.s / k }));
-    return { path: p, clear, x0: p[0].x, x1: p[p.length - 1].x, y: p.reduce((t, q) => t + q.y, 0) / p.length };
+    return { path: p, clear, tab: sixthLine(faint, path), x0: p[0].x, x1: p[p.length - 1].x, y: p.reduce((t, q) => t + q.y, 0) / p.length };
   });
-  return { ink, spacing: s0, staves: readingOrder(out, s0) };
+  return readingOrder(out, s0);
 }
 
 /* "Evidence" that a path runs along a staff: lines dark, gaps between them
@@ -267,11 +294,11 @@ function keepReal(staves) {
   }
   return out;
 }
-/** Does this path run within 5 spaces of a staff we already have? */
+/** Does this path run too close to a staff we already have? (Ledger lines under one make a short false staff 5 spaces away; real ones are never that close.) */
 function overlaps(staves, path) {
   return staves.some(o => {
     let hit = 0;
-    for (const p of path) { const q = o.path.find(q => Math.abs(q.x - p.x) <= 2); if (q && Math.abs(q.y - p.y) < 5 * q.s) hit++; }
+    for (const p of path) { const q = o.path.find(q => Math.abs(q.x - p.x) <= 2); if (q && Math.abs(q.y - p.y) < 5.5 * q.s) hit++; }
     return hit > 3;
   });
 }
@@ -297,25 +324,27 @@ function findFaint(staves, faint, H) {
   for (const t of tries) {
     const moved = t.make();
     if (moved.some(p => p.y < 16 || p.y > H - 16) || overlaps(staves, moved)) continue;
-    const t2 = tidy(moved, faint);
+    const t2 = tidy(moved, faint, [0, -1, 1, -2, 2]);
     if (t2.clear > 0.25 * typical) staves.push(t2);
   }
 }
 /**
  * Make a rough path exact, and measure how staff-like it is.
- * Notes can hide a line, so a walk sometimes locks on one space too high or
- * too low (four real lines and one empty row). Trying both neighbors and keeping
- * the one where the WEAKEST line is strongest puts that right.
+ * Notes can hide a line, so a walk sometimes locks on one or two spaces too high or
+ * too low (on two heavy beams and three real lines, say). Trying the neighbors and
+ * keeping the one where the WEAKEST line is strongest puts that right.
+ *   shifts  which positions to try, in spaces
+ *   best    the best from an earlier call, to compare with
  */
-function tidy(path, faint) {
-  const weakest = p => Math.min(...[-2, -1, 0, 1, 2].map(k => lineEvidence(faint, p, k)));
-  let best = null;
-  for (const k of [0, -1, 1]) {
-    const p = settle(path.map(q => ({ ...q, y: q.y + k * q.s })), faint), w = weakest(p);
-    if (!best || w > best.w + 0.01) best = { p, w };
+function tidy(path, faint, shifts = [0, -1, 1], best = null) {
+  const five = p => [-2, -1, 0, 1, 2].map(k => lineEvidence(faint, p, k)), sum = l => l.reduce((a, b) => a + b);
+  for (const k of shifts) {
+    const p = settle(path.map(q => ({ ...q, y: q.y + k * q.s })), faint), l = five(p), w = Math.min(...l);
+    // Two spaces off is rare, and ledger lines can fake it. So then the five together must be clearer too.
+    if (!best || w > best.w + 0.01 && (Math.abs(k) < 2 || sum(l) > best.sum)) best = { p, w, sum: sum(l) };
   }
   const full = extend(best.p, faint);
-  return { path: full, clear: fiveLines(faint, full) };
+  return { path: full, clear: fiveLines(faint, full), best };
 }
 
 /** Carry a path on past its ends for as long as the lines do. */
@@ -343,6 +372,16 @@ function extend(path, faint) {
 function fiveLines(faint, path) {
   const lines = [-2, -1, 0, 1, 2].map(k => lineEvidence(faint, path, k)), mean = lines.reduce((a, b) => a + b) / 5;
   return Math.min(...lines) > 0.2 * mean ? Math.max(0, mean) : 0;
+}
+/**
+ * Is there another full line right above or below the five? Then it's tablature.
+ * Beams, and rows of ledger lines, can be there too, and are darker than a thin
+ * line. But they have gaps, so what counts is how much of the way it's there.
+ */
+function sixthLine(faint, path) {
+  const usual = [-2, -1, 0, 1, 2].map(k => lineEvidence(faint, path, k)).sort((a, b) => a - b)[2];
+  const there = k => path.filter(p => lineEvidence(faint, [p], k) > 0.3 * usual).length / path.length;
+  return there(-3) > 0.8 || there(3) > 0.8;
 }
 /** How much darker one staff line is than the gaps beside it, averaged along the path. */
 function lineEvidence({ w, h, d }, path, k) {

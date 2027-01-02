@@ -3,6 +3,48 @@
 Plain-language reasons behind the Toolkit's design, newest first.
 When something changes, add an entry rather than editing an old one.
 
+## January 2027: Fast metal drums, and PDFs in the Scanner
+
+Tested on a commercial metal album with its guitar tabs (not in this repository, and
+not used for training), plus metal drum parts made up for the purpose. The tabs have no drum part, so
+they can't say whether a drum hit is right. They do give each song's exact tempo.
+For right and wrong hits, the made-up parts were played with a recorded
+metal kit (MuldjordKit, CC BY 4.0), mixed with guitars, and split by the app's own splitter.
+
+**Fast hits were heard, then thrown away.** The transcriber's network gives each drum a
+"how sure am I" curve. In a 200 BPM blast its bumps come so close together that they never
+fall back to zero, and the old rule compared each bump with its surroundings. Now a bump
+also counts if the curve dips on both sides of it (`fastPeaks` in `transcribe-core.js`), and a weaker
+bump counts in the middle of a run of sure ones. On the split made-up parts, kicks found went from 64%
+to 92%, snares from 74% to 80% and toms from 19% to 67%. The stricter old rule is kept for toms in songs
+with Latin percussion, where congas would otherwise turn into toms.
+
+**Tempo at half or two thirds of the real speed.** The tempo finder prefers about
+120 BPM, so it called a 200 BPM song 100. Once the drums are written out there's a better clue: if many
+hits fall between the 16ths, the real tempo is faster (`rightSpeed` in `tempomap.js`). This only
+touches a tempo the app found by itself, never one you typed or took from a database.
+All ten songs of the album, at 155 to 250 BPM, now come out at the tempo printed on their tabs.
+It only doubles up to 260 BPM. If it ever gets a song wrong, the ÷2 and ×2 buttons put it right.
+
+**A song played to a click keeps one tempo.** Following the band beat by beat slipped on fast,
+complex songs. If one fixed tempo fits the whole song about as well as it fits each
+10-second piece, it's used as it is.
+
+**Simpler rhythms at fast tempos.** About half the beats of the fast songs were written in 32nds or
+triplets, just because people don't play like machines. See "Why fast songs need more care" in
+`drumscore.js`. About 8 in 10 beats are now plain 16ths.
+
+**PDFs open in the Scanner.** They're turned into pictures in the browser with Mozilla's PDF.js, then
+read like photos. It's 2.3 MB, so it's only downloaded when you first choose a PDF.
+
+**Guitar tabs are not drum music.** Tab lines fooled the staff finder. Anything with six lines is now skipped,
+and the Scanner says so. Guitar notes on normal staves are still read as if they were drums,
+because nothing on the page says which instrument it is.
+
+**Still weak:** gravity blasts above about 200 BPM (the network itself misses most of the snare),
+toms in busy fills, and china against crash. A song has one meter in the app, so
+bar lines drift off in songs that keep changing meter, though the beats stay right.
+
 ## January 2027: Finding techniques in songs
 
 The Toolkit now looks through a transcribed song or a scanned chart for blast

@@ -68,7 +68,7 @@ offline once it has been opened once.
 - **Backup**: save everything as one file and load it on another device.
   Loading keeps a copy of the old data so it can be undone.
 
-- **Scanner**: photos of printed drum music become notation you can play,
+- **Scanner**: photos or PDFs of printed drum music become notation you can play,
   loop, correct, save as MIDI or copy to a song. Your photo is shown right
   above the result, and bars that don't add up are listed for checking. Reads
   standard and handwritten-style (jazz) music fonts on five-line staves.
@@ -126,6 +126,7 @@ See DECISIONS.md for why things are built the way they are.
   Signalsmith Stretch (speed without pitch change): all MIT licensed, in
   `vendor/` with their licences. The Demucs model (~181 MB, MIT) is
   downloaded from Hugging Face the first time you split a song.
+- PDF.js (Mozilla), Apache 2.0, in `vendor/pdfjs/`: opens PDFs in the Scanner.
 - ADTOF drum transcription model (Zehren, Alunno & Bientinesi; PyTorch
   port by X. Riley), CC BY-NC-SA 4.0 (non-commercial): `models/`, rebuilt
   by `tools/build_adtof_onnx.py`.
