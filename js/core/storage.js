@@ -39,6 +39,7 @@ function fresh() {
     sessions: [],   // { id, at (ms timestamp), item, name, bpm, unit, rating, minutes, note }
     custom: { techniques: [], kits: [] }, // things you create: techniques, drum kits (kits.js)
     songs: [],      // your song library (details only; audio lives in media.js)
+    scans: [],      // scanned charts (details only; photos and notes live in media.js)
     ui: {}
   };
 }
@@ -66,6 +67,7 @@ function upgrade(d) {
       kits: Array.isArray(d.custom?.kits) ? d.custom.kits.filter(k => k?.id && k.pieces) : [] },
     // (Song status "practising" was renamed "practicing" in December 2026.)
     songs: Array.isArray(d.songs) ? d.songs.map(s => s.status === 'practising' ? { ...s, status: 'practicing' } : s) : [],
+    scans: Array.isArray(d.scans) ? d.scans : [],
     ui: { ...(d.ui || {}) }
   };
 }

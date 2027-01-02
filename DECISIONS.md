@@ -3,6 +3,46 @@
 Plain-language reasons behind the Toolkit's design, newest first.
 When something changes, add an entry rather than editing an old one.
 
+## January 2027: The Scanner
+
+**Everything runs in the browser.** Photos never leave your device, and it
+works on the phone. The original plan was a Python helper on the PC, but a
+small reader (3 MB) is fast enough without one. It's downloaded the first time
+you scan, and kept for offline use after that.
+
+**Three steps, and only the middle one is learned.** Plain code finds and
+straightens the staves. A small neural network says what's printed where.
+Plain code then works out the rhythm. The last step knows something the
+network doesn't: a 4/4 bar must add up to four beats. So when the network
+can't decide between an 8th and a 16th, the sums decide.
+
+**It learned from invented music.** `tools/scanner/engrave.py` draws random
+drum bars in 12 open music fonts, 5 of them handwritten jazz styles, and
+roughs them up like phone photos. That gives unlimited practice with perfect
+answers, and no copyrighted page is needed. Real book pages were only used to
+test it.
+
+**Your photo stays on screen above the result.** No scanner is always right,
+so checking has to be easy. Bars that don't add up, and bars that were hard to
+read, are listed as buttons. A bar can look clear and still be wrong, so the
+list isn't a guarantee.
+
+**Every book has its own key.** The scanner guesses which line or space is
+which drum, and shows each symbol next to its guess. Change one and the whole
+chart follows.
+
+**How well it reads.** On a four-page funk chart in a handwritten font, 126 of
+142 bars had every note right (98% of all notes). About a third of the bars are
+flagged to check, including nearly all the wrong ones. On made-up lines it
+had never seen, handwritten and standard fonts scored about the same: 91% and
+92% of notes had every drum right, and 93% and 94% the right length. Those lines
+are harder than most books. A page of snare lessons in a standard font read with
+only a couple of doubtful bars. Dense triplet pages like those in "Syncopation"
+still go wrong often.
+
+**What it doesn't do yet:** handwriting, one- and two-line staves
+(as in many percussion books), PDFs, and following repeat signs.
+
 ## January 2027: A drum kit and congas in the same song
 
 One song on the album we test with has both. The drum model had never heard a

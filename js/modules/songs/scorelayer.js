@@ -8,12 +8,12 @@
    notes land with the recording at any speed and through loops.
    ===================================================================== */
 
-import { playHit } from '../../core/audio.js';
+import { audio, playHit } from '../../core/audio.js';
 import { voiceFor } from '../../core/kit.js';
 import { store } from '../../core/storage.js';
 
 export class ScoreLayer {
-  constructor() { this.score = null; this.on = false; }
+  constructor() { this.score = null; this.on = false; this.from = -Infinity; }   // from: play nothing before this beat (a count-in)
   reset() {}
   schedule(from, to, tr) {
     const notes = this.score?.notes;
@@ -25,7 +25,14 @@ export class ScoreLayer {
     for (let i = lo; i < notes.length && notes[i].b < to - 1e-9; i++) {
       const n = notes[i];
       const ring = n.ring != null ? n.ring * 60 / tr.bpm : undefined;   // a choke, in seconds at the current speed
-      playHit(voiceFor(n.s, kit), tr.timeAt(n.b), n.v ?? 0.75, ring);
+      if (n.b < this.from - 1e-6) continue;
+      const voice = voiceFor(n.s, kit), v = n.v ?? 0.75, t = tr.timeAt(n.b);
+      // A flam's (or drag's) soft grace notes come just ahead of the main stroke. They're
+      // a fixed time ahead, not a fraction of a beat: that's how flams are played.
+      for (let g = n.flam || 0; g > 0; g--) playHit(voice, Math.max(audio.now, t - 0.03 * g), v * 0.4);
+      playHit(voice, t, v, ring);
+      // Slashes through the stem: the note's length is filled with faster strokes.
+      if (n.roll) for (let k = 1; k < n.roll.n; k++) playHit(voice, tr.timeAt(n.b + k * n.roll.len / n.roll.n), v * 0.7);
     }
   }
 }
