@@ -47,11 +47,11 @@ offline once it has been opened once.
 - **Drum transcription** (on a song's Practice tab): writes out the drum
   part from the Drums stem (or the whole song) as notation snapped to the
   song's beats, plays it along with the song in your kit, and exports
-  MIDI. It tells apart 13 drums (open, closed and pedal hi-hat, ride,
+  MIDI. It tells apart 14 drums (open, half-open, closed and pedal hi-hat, ride,
   ride bell, crash, three toms, snare, rimshot, side stick, kick) and
   marks accents and ghost notes. It can also listen for the Latin percussion
-  you say a song has (experimental): congas, bongos, timbales, claves and
-  more, on their own staff, with 28 sounds to play and write by hand. **Editing mode** fixes mistakes: select notes
+  you say a song has (experimental): congas (with muted strokes and a tumba), bongos, timbales, claves,
+  cuica and more, on their own staff, with 28 sounds to play and write by hand. **Editing mode** fixes mistakes: select notes
   one by one, by dragging, or "every snare in the song/loop", then change them to any drum sound,
   accent/ghost them, move them, set how long cymbals ring, change a
   beat's feel (16ths, triplets, 16th triplets, 32nds), with undo. The
@@ -141,6 +141,7 @@ See DECISIONS.md for why things are built the way they are.
 - The Toolkit's own drum and Latin percussion models, trained from ADTOF
   with E-GMD (Google Magenta, CC BY 4.0) and MDB Drums (CC BY-NC-SA 4.0):
   CC BY-NC-SA 4.0. How, and how well they do: `tools/train/README.md`.
+  Recordings by others that they learned from are credited in `models/LICENSE.txt`.
 - Percussion recordings from FluidR3 GM (Frank Wen), MIT licensed:
   `sounds/percussion/`.
 - The Acoustic kit, tumba, muted congas and cuica: Virtuosity Drums by Versilian

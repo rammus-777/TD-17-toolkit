@@ -85,11 +85,40 @@ export const LATIN_SETS = [
   { id: 'tambourine', name: 'Tambourine', of: [14] },
   { id: 'triangle', name: 'Triangle', of: [15] }
 ].map(s => ({ ...s, min: 0.2 }));
+/* Three more things to tick, heard by a second version of that model. It was
+   trained further with muted conga strokes and a cuica, which gives it three
+   extra outputs (16, 17 and 18). It's only used, and only downloaded, when
+   one of these is ticked. The ordinary one takes muted strokes for slaps.
+   `with`: a muted stroke and a tumba are part of a set of congas, so ticking
+   them looks for congas too.
+   Muted strokes are all written on the high conga. That's a default, not
+   something heard: a muted skin hardly has a pitch, and when we compared
+   pitches, one drum's muted strokes were often split over two.
+   The last name has no output of its own: settlePairs() finds the tumba by
+   comparing pitches. */
+export const LATIN_MORE = [...LATIN, 'congaHighMute', 'cuicaMute', 'cuicaOpen', 'tumba'];
+const LATIN_OUTPUTS = { latin: LATIN.length, 'latin-more': LATIN.length + 3 };
+export const LATIN_EXTRAS = [
+  { id: 'congaMute', name: 'Muted conga strokes', with: 'conga' },
+  { id: 'tumba', name: 'Tumba (a third, lower conga)', with: 'conga' },
+  { id: 'cuica', name: 'Cuica', of: [17, 18], min: 0.2 }
+];
+/** The tick boxes in reading order: a set of congas and its extras stay together. */
+export const LATIN_BOXES = [...LATIN_SETS.flatMap(x => [x, ...LATIN_EXTRAS.filter(e => e.with === x.id)]), ...LATIN_EXTRAS.filter(e => !e.with)];
+/** What to listen for, given the ticked ids: which model, how many outputs it has, their names and the sets. Null for nothing. */
+export function latinPlan(ticked) {
+  const extras = LATIN_EXTRAS.filter(x => ticked.includes(x.id)), ids = new Set([...ticked, ...extras.map(x => x.with)]);
+  const sets = [...LATIN_SETS, ...LATIN_EXTRAS.filter(x => x.of)].filter(x => ids.has(x.id));
+  if (!sets.length) return null;
+  const mute = ids.has('congaMute'), model = mute || ids.has('cuica') ? 'latin-more' : 'latin';
+  return { model, width: LATIN_OUTPUTS[model], names: LATIN_MORE, tumba: ids.has('tumba'),
+    sets: sets.map(x => x.id === 'conga' && mute ? { ...x, of: [...x.of, 16] } : x) };
+}
 /* The drum models have never heard of congas, so they call them toms (and a
    cowbell a ride bell). Where a percussion hit lands on the same moment as
    one of these, the drum hit is dropped. */
 const LOOKALIKE = {};
-for (const s of ['congaSlap', 'congaHigh', 'congaLow', 'bongoHigh', 'bongoLow', 'timbaleHigh', 'timbaleLow']) LOOKALIKE[s] = ['tomHigh', 'tomMid', 'tomFloor', 'sideStick'];
+for (const s of ['congaSlap', 'congaHigh', 'congaLow', 'congaHighMute', 'congaLowMute', 'tumba', 'bongoHigh', 'bongoLow', 'timbaleHigh', 'timbaleLow']) LOOKALIKE[s] = ['tomHigh', 'tomMid', 'tomFloor', 'sideStick'];
 for (const s of ['cowbell', 'agogoHigh', 'agogoLow', 'claves', 'woodblockHigh']) LOOKALIKE[s] = ['rideBell', 'sideStick', 'tomHigh'];
 LOOKALIKE.claves.push('rimshot');   // in tests, claves were often heard as a rimshot too
 /**
@@ -166,13 +195,37 @@ export function decode(act, frames, width, sets, trust = {}) {
 const PAIRS = [   // output numbers, and the range (Hz) to look for the pitch in
   { high: 1, low: 2, from: 120, to: 450 },     // congas (slaps are left alone)
   { high: 3, low: 4, from: 220, to: 1500 },    // bongos
-  { high: 5, low: 6, from: 150, to: 900 }      // timbales
+  { high: 5, low: 6, from: 150, to: 900 },     // timbales
+  { high: 17, low: 18, from: 200, to: 1200 }   // cuica: pressing the skin (muted) raises the squeak
 ];
-const CONGA_LOW = 2, BONGO_LOW = 4;
+const CONGA_LOW = 2, BONGO_LOW = 4, TUMBA = 19;
 const median = a => {
   const s = Float64Array.from(a).sort(), m = s.length >> 1;
   return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
 };
+
+/** The same for three drums: the two places to cut, and the upper group's middle; null if they don't form three groups. */
+function threeGroups(pitches) {
+  if (pitches.length < 9) return null;
+  const s = Float64Array.from(pitches).sort(), n = s.length;
+  // Long songs have thousands of hits. Trying every pair of cuts would take
+  // minutes, so only cut between neighbors that are clearly apart.
+  const gaps = [...s].map((x, i) => i ? { i, d: x - s[i - 1] } : { i, d: 0 }).sort((a, b) => b.d - a.d).slice(0, 40).map(g => g.i).sort((a, b) => a - b);
+  const cost = (g, m) => g.reduce((c, x) => c + Math.min(9, (x - m) ** 2), 0);
+  let best = null;
+  for (const i of gaps) for (const j of gaps) {
+    if (i < 2 || j < i + 2 || j > n - 2) continue;
+    const parts = [s.subarray(0, i), s.subarray(i, j), s.subarray(j)], middles = parts.map(median);
+    const c = parts.reduce((sum, g, k) => sum + cost(g, middles[k]), 0);
+    if (!best || c < best.c) best = { c, i, j, middles };
+  }
+  if (!best) return null;
+  const { i, j, middles: [a, b, c] } = best;
+  const spread = median([...s].map((x, k) => Math.abs(x - (k < i ? a : k < j ? b : c)))) + 0.15;
+  // As for two drums, but each only needs 8% of the hits: the tumba often plays just a note or two per bar.
+  if (Math.min(b - a, c - b) < 1.5 || Math.min(b - a, c - b) / spread < 5 || Math.min(i, j - i, n - j) / n < 0.08) return null;
+  return { cuts: [(s[i - 1] + s[i]) / 2, (s[j - 1] + s[j]) / 2], upper: c };
+}
 
 /** The main pitch of what STARTED at time t, in semitones, or null if nothing did. */
 function pitchAt(spec, frames, t, bands) {
@@ -214,7 +267,7 @@ function twoGroups(pitches) {
 }
 
 /** Correct high/low in hits from decode() on the Latin model (changes them in place). */
-export function settlePairs(hits, spec, frames) {
+export function settlePairs(hits, spec, frames, tumba = false) {
   const centers = filterbank().map(({ start, weights }, i) => {
     let hz = 0; weights.forEach((w, b) => { hz += w * (start + b) * RATE / NFFT; });
     return { i, hz, semitone: 12 * Math.log2(Math.max(1, hz)) };
@@ -229,6 +282,13 @@ export function settlePairs(hits, spec, frames) {
     const bands = centers.filter(b => b.hz >= lowest && b.hz <= to);
     const mine = hits.filter(h => h.c === high || h.c === low).map(h => ({ h, p: pitchAt(spec, frames, h.t, bands) }));
     const pitches = mine.filter(m => m.p !== null).map(m => m.p), groups = twoGroups(pitches);
+    // Three congas, if the person says so and the pitches agree. Otherwise it's high and low as usual.
+    const three = tumba && low === CONGA_LOW ? threeGroups(pitches) : null;
+    if (three) {
+      conga = three.upper;
+      for (const { h, p } of mine) if (p !== null) h.c = p > three.cuts[1] ? high : p > three.cuts[0] ? low : TUMBA;
+      continue;
+    }
     if (low === CONGA_LOW && pitches.length >= 6) conga = groups ? groups.upper : median(pitches);
     if (groups) for (const { h, p } of mine) if (p !== null) h.c = p > groups.cut ? high : low;
   }

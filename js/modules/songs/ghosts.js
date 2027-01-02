@@ -29,7 +29,7 @@
 
 import { Bars } from '../../core/meters.js';
 
-const SNARES = ['snare', 'rimshot', 'sideStick'], HATS = ['hihat', 'hihatOpen'], RIDES = ['ride', 'rideBell'];
+const SNARES = ['snare', 'rimshot', 'sideStick'], HATS = ['hihat', 'hihatHalf', 'hihatOpen'], RIDES = ['ride', 'rideBell'];
 
 /* Settings. They were chosen on ONE funk song with a published chart (where
    they found 4 in 5 of the missing ghost notes, and about 1 in 8 of the
