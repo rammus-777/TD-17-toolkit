@@ -33,6 +33,7 @@ function fresh() {
       bpm: 80, meter: [4, 4], perBeat: 1, accent: true,
       volume: 0.8, clickVolume: 0.7, clickSound: 'beep',
       countIn: true, clickWithPattern: true,
+      spokenSticking: false, // Rudiments: a voice says "right", "left flam" ... (spoken.js)
       kit: 'metal',  // drum sounds for grooves (see KITS in kit.js)
       hiddenKits: [] // kits you've taken out of the kit menus (Sounds screen)
     },

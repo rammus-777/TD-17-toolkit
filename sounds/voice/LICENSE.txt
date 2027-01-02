@@ -1,0 +1,9 @@
+The words in this folder were generated with Kokoro-82M, a text-to-speech model by hexgrad,
+in the ONNX version, voice "af_heart":
+
+    https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX
+
+They were trimmed and shortened by tools/build_voice.py. The model is released under the
+Apache License 2.0:
+
+    https://www.apache.org/licenses/LICENSE-2.0

@@ -6,6 +6,7 @@
         transport  the one clock (tempo, play/stop)
         click      the metronome layer
         pattern    the layer that plays exercises
+        spoken     the voice that says an exercise's sticking
    3. Builds the metronome bar at the bottom.
    4. Shows one module at a time, chosen by the address (#rudiments ...).
 
@@ -16,6 +17,7 @@ import { load, store } from './core/storage.js';
 import { Transport } from './core/transport.js';
 import { ClickLayer, mountBar } from './core/metronome.js';
 import { PatternLayer } from './core/notation.js';
+import { SpokenLayer } from './core/spoken.js';
 import { PolyLayer } from './core/poly.js';
 import { ScoreLayer } from './modules/songs/scorelayer.js';
 import { syncKits, cleanSamples } from './core/kits.js';
@@ -42,6 +44,8 @@ const app = {
   poly: transport.add(new PolyLayer()),
   score: transport.add(new ScoreLayer())     // a song's drum transcription (songs/scorelayer.js)
 };
+
+app.spoken = transport.add(new SpokenLayer(app.pattern, app.click));   // follows the pattern, so it comes after it
 
 mountBar(document.getElementById('bar'), app);
 
