@@ -29,6 +29,7 @@ import { Wave, peaksOf } from './wave.js';
 import { separate, modelReady, hasWebGPU, STEMS, STEM_NAMES, MODEL_MB, MODEL_URL } from './separate.js';
 import { searchRecording, sortResults, KIND_NAMES, SORTS } from './lookup.js';
 import * as spotify from './spotify.js';
+import { newSong, attachAudio } from './create.js';
 import { DrumPanel } from './drumedit.js';
 import { MeterPanel } from './meterpanel.js';
 import { FinderPanel } from '../finder/panel.js';
@@ -134,8 +135,7 @@ async function showList() {
   q('#sCancel').onclick = () => { q('#sAdd').hidden = true; };
   q('#sAdd').onsubmit = e => {
     e.preventDefault();
-    const s = { id: newId(), title: q('#sTitle').value.trim(), artist: q('#sArtist').value.trim(), status: 'learning',
-      meter: [4, 4], rate: 1, links: [], files: [], sections: [], mix: {}, created: Date.now(), updated: Date.now() };
+    const s = newSong({ title: q('#sTitle').value.trim(), artist: q('#sArtist').value.trim() });
     if (!s.title) return;
     songs().push(s); save();
     location.hash = `#songs/${s.id}/about`;
@@ -636,11 +636,7 @@ async function addAudio(s, file) {
   const msg = q('#sMsg');
   msg.textContent = 'Reading the file…';
   try {
-    const d = await decodeFile(file);
-    await media.persist();
-    await media.put(`${s.id}:original`, file);
-    s.audio = { name: file.name, type: file.type, size: file.size, duration: d.duration, added: Date.now(), stems: [] };
-    if (!s.length) s.length = Math.round(d.duration);
+    await attachAudio(s, file);
     touch(s);
     openSong(s, 'practice');
   } catch (err) {

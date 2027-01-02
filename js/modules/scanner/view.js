@@ -24,6 +24,10 @@ import { store, esc, save, fmtDay } from '../../core/storage.js';
 import { media, newId } from '../../core/media.js';
 import { KIT_SOUNDS, PERC_SOUNDS, INSTRUMENTS } from '../../core/kit.js';
 import { DrumPanel } from '../songs/drumedit.js';
+import { newSong, attachAudio } from '../songs/create.js';
+import { hear, soundOf } from '../songs/hear.js';
+import { detectTempo } from '../../core/bpm.js';
+import { RATE } from '../../core/audiofile.js';
 import { FinderPanel } from '../finder/panel.js';
 import { barsOf, shiftMeters, shiftTempos, gridFor } from '../../core/meters.js';
 import { ChartPlayer } from './chartplayer.js';
@@ -36,14 +40,14 @@ import { lineUp, GOOD } from './align.js';
 const METERS = ['4/4', '3/4', '2/4', '5/4', '6/8', '12/8', '9/8', '7/8', '5/8', '2/2'];
 const MAX_SIDE = 3400;            // bigger photos are shrunk to this: enough detail, far less work
 // printed: the bars as they are on the page. bars: the same in playing order, so a repeated bar is in it twice.
-let el, app, scan = null, panel = null, player = null, road = null, printed = [], order = [], bars = [], lines = [], worker = null, urls = [], visit = 0, fitted = null;      // fitted: where the chart was found in a song (see findFit)
+let el, app, scan = null, panel = null, player = null, road = null, printed = [], order = [], bars = [], lines = [], worker = null, urls = [], visit = 0, fitted = null, ear = null;      // ear: the transcriber while it listens to a song. fitted: where the chart was found in a song (see findFit)
 const q = s => el.querySelector(s);
 const url = blob => { const u = URL.createObjectURL(blob); urls.push(u); return u; };
 
 function leave() {
   visit++;
   panel?.dispose(); panel = null; player?.dispose(); player = null;
-  worker?.terminate(); worker = null;
+  worker?.terminate(); worker = null; ear?.stop(); ear = null;
   urls.forEach(u => URL.revokeObjectURL(u)); urls = []; lines = []; bars = []; printed = []; order = []; road = null; fitted = null; scan = null; if (app) app.onSpace = null;
 }
 
@@ -327,13 +331,20 @@ function drawAfter(s, score) {
     <p class="hint">Some books work this way instead of using brackets. Check your book's key.</p>
     ${c.follow ? `<label class="chk"><input type="checkbox" id="scEcho" ${s.echo !== false ? 'checked' : ''}> When I edit a bar that's repeated, change it every time it's played</label>` : ''}
     <h2>Use it in a song</h2>
-    ${songs.length ? `<p>Copies this drum part to a song in your library, lined up with its beats.</p>
-      <div class="trow"><label>Song <select id="scSong">${songs.map(x => `<option value="${x.id}">${esc(x.title)}</option>`).join('')}</select></label>
+    <p>Copies this drum part to a song in your library, lined up with its beats.</p>
+    <div class="trow"><label>Song <select id="scSong">${songs.map(x => `<option value="${x.id}">${esc(x.title)}</option>`).join('')}<option value="">+ New song…</option></select></label>
       <button id="scFit">Find where it fits</button></div>
-      <p class="hint" id="scFitMsg" role="status">Compares the chart with the song's transcription, to find the bar it starts on and check the tempo.</p>
-      <div class="trow"><label>The chart's first bar is the song's bar <input type="number" id="scBar" value="${s.first ?? 1}" min="-8" max="999"></label>
-      <button id="scUse">Copy to the song</button></div><p class="hint" id="scUseMsg" role="status"></p>`
-    : '<p class="hint">Add a song under Songs first, then you can attach this drum part to it.</p>'}`;
+    <form id="scNew" class="form addsong" hidden>
+      <div class="trow"><label class="grow">Title <input id="scNewTitle" type="text" required value="${esc(s.title)}"></label>
+        <label class="grow">Artist <input id="scNewArtist" type="text"></label></div>
+      <div class="trow"><label>Recording <input id="scNewFile" type="file" accept="audio/*,.flac,.m4a,.mp3,.wav,.ogg"></label></div>
+      <div class="trow"><label>Tempo: ♩ = <input id="scNewBpm" type="number" min="20" max="400" step="any" inputmode="decimal" value="${score.tempos ? score.bpm : s.tempo || ''}" placeholder="?"></label>
+        <button class="primary" id="scAdd">Add the song with this drum part</button></div>
+      <p class="hint">With a recording, the Toolkit listens to it to find the tempo and where the chart starts. That can take a minute or more. Without one, type the tempo. You can add the recording later on the song's page.</p>
+    </form>
+    <p class="hint" id="scFitMsg" role="status"></p>
+    <div class="trow" id="scCopy"><label>The chart's first bar is the song's bar <input type="number" id="scBar" value="${s.first ?? 1}" min="-8" max="999"></label>
+      <button id="scUse">Copy to the song</button></div><p class="hint" id="scUseMsg" role="status"></p>`;
   used.forEach((u, i) => {
     const im = lines[u.page]?.[u.line]?.img, c = q(`canvas[data-u="${i}"]`); if (!im) return;
     c.getContext('2d').drawImage(im, u.x * 4 + 2 - 22, 36, 44, 120, 0, 0, 44, 120);
@@ -343,48 +354,79 @@ function drawAfter(s, score) {
   };
   q('#scGhosts').onchange = e => change({ ghosts: e.target.checked });
   q('#scEcho') && (q('#scEcho').onchange = e => { s.echo = e.target.checked; save(); });
-  const use = q('#scUse'); if (!use) return;
-  const song = () => songs.find(x => x.id === q('#scSong').value), disarm = () => { delete use.dataset.armed; use.textContent = 'Copy to the song'; };
+  const use = q('#scUse'), pick = q('#scSong');
+  const song = () => songs.find(x => x.id === pick.value), disarm = () => { delete use.dataset.armed; use.textContent = 'Copy to the song'; };
   // Still the song and the playing order it was found for? (Undo or a new repeat sign can change that.)
   if (fitted && (fitted.order !== routeText(order) || !songs.some(x => x.id === fitted.song))) fitted = null;
-  if (fitted) { q('#scSong').value = fitted.song; q('#scBar').value = fitted.fit.bar + 1; q('#scFitMsg').textContent = fitted.text; }
-  const forget = () => { disarm(); if (fitted) { fitted = null; q('#scFitMsg').textContent = ''; } };
-  q('#scSong').onchange = forget;
+  // Which song? The one this chart went to before, or one with the same name. Otherwise it's probably new.
+  const same = t => t.trim().toLowerCase(), known = songs.find(x => x.id === (fitted?.song || s.song)) || songs.find(x => same(x.title) === same(s.title));
+  pick.value = known?.id || '';
+  const say = t => { q('#scFitMsg').textContent = t; };
+  const show = () => {
+    const x = song(); q('#scNew').hidden = !!x; q('#scFit').hidden = q('#scCopy').hidden = !x;
+    say(!x ? '' : fitted ? fitted.text : 'Compares the chart with the song, to find the bar it starts on and check the tempo.');
+  };
+  if (fitted) q('#scBar').value = fitted.fit.bar + 1;
+  show();
+  const forget = () => { disarm(); fitted = null; q('#scUseMsg').textContent = ''; show(); };
+  pick.onchange = forget;
   q('#scBar').oninput = forget;                                    // your own number wins
   q('#scFit').onclick = () => findFit(s, song());
-  use.onclick = async () => {
-    const x = song(), msg = q('#scUseMsg'), fit = fitted?.fit;
-    if (!x.bpm) { msg.textContent = `"${x.title}" has no tempo yet. Open it and detect or type its BPM first, so the bars know where to go.`; return; }
+  use.onclick = () => {
+    const x = song();
+    if (!x.bpm) { q('#scUseMsg').textContent = `"${x.title}" has no tempo yet. Press "Find where it fits", or open the song and type its BPM, so the bars know where to go.`; return; }
     if (x.drums && !use.dataset.armed) { use.dataset.armed = '1'; use.textContent = `Tap again: replaces that song's drum part${x.meters ? ' and its meter changes' : ''}`; return; }
-    // Found by listening? Then count the song's beats the way the chart does.
-    if (fit) {
-      if (fit.bpm !== x.bpm) { x.bpm = fit.bpm; x.bpmSource = 'counted the way the chart is written'; }
-      x.offset = fit.offset; x.oneSet = true;                       // (oneSet: transcribing again keeps beat 1 here)
-      if (fit.map) { x.tempoMap = fit.map; delete x.fixedTempo; }
-    }
-    const src = panel.score, by = fit ? fit.bar : (parseInt(q('#scBar').value) || 1) - 1, { meter, meters, beats: shift } = shiftMeters(src, by);
-    x.meter = meter; if (meters) x.meters = meters; else delete x.meters;
-    // Tempo changes: the song keeps its own if it has any (or follows the band). Otherwise it gets the chart's.
-    const fresh = !x.tempos && !x.tempoMap && src.tempos ? shiftTempos(src, by) : null;
-    if (fresh?.tempos) {
-      x.tempos = fresh.tempos;
-      // The recording's own starting tempo is more exact than the chart's. But if the app detected it and it's very
-      // different, it's probably the tempo of another passage.
-      if (/^(detected|corrected)/.test(x.bpmSource || '') && Math.abs(fresh.bpm / x.bpm - 1) > 0.1) { x.bpm = fresh.bpm; x.bpmSource = 'from the chart'; }
-    }
-    const grid = gridFor(x);
-    const copy = { ...JSON.parse(JSON.stringify(src)), bpm: x.bpm, offset: x.offset || 0, source: CHART, feel: {}, meter };
-    if (meters) copy.meters = meters; else delete copy.meters;
-    delete copy.scan; delete copy.chart; delete copy.tempos; if (x.tempos) copy.tempos = x.tempos; if (x.tempoMap) copy.map = x.tempoMap;
-    for (const [k, f] of Object.entries(src.feel)) copy.feel[+k + shift] = f;
-    for (const n of copy.notes) { n.b += shift; n.p = n.b; n.t = grid.secAt(n.b); }
-    // The transcription is about to be replaced. Keep what was heard, so the chart can be lined up again after a correction.
-    const heard = await hitsOf(x); if (heard) await media.put(`${x.id}:heard`, { hits: heard, duration: x.audio?.duration || 0 });
-    await media.put(`${x.id}:drums`, copy);
-    x.drums = { notes: copy.notes.length, made: Date.now() }; save();
-    disarm();
-    msg.innerHTML = `Done. <a href="#songs/${x.id}/practice">Open ${esc(x.title)}</a>.${fresh?.tempos ? ' The song has the chart\'s tempo changes now. Open its meter and tempo form to fine-tune where they start.' : src.tempos ? ' The song kept its own tempo, not the chart\'s tempo changes.' : ''}${fit ? '' : ' If it starts in the wrong place, copy it again with another bar number.'}`;
+    disarm(); copyTo(s, x);
   };
+  q('#scNew').onsubmit = async e => {
+    e.preventDefault();
+    const title = q('#scNewTitle').value.trim(), artist = q('#scNewArtist').value.trim(), bpm = parseFloat(q('#scNewBpm').value), file = q('#scNewFile').files[0], my = visit, add = q('#scAdd');
+    if (!title) return;
+    if (songs.some(x => same(x.title) === same(title) && same(x.artist || '') === same(artist))) return say(`"${title}" is already in your library. Choose it in the list above.`);
+    if (!file && !bpm) return say('Type the tempo, or choose the recording and the Toolkit finds it.');
+    const x = newSong({ title, artist }); if (bpm) { x.bpm = Math.round(bpm * 100) / 100; x.bpmSource = 'entered'; }
+    add.disabled = true;
+    try { if (file) { say('Reading the recording…'); await attachAudio(x, file); } }
+    catch (err) { await media.delPrefix(`${x.id}:`); if (my === visit) { add.disabled = false; say(`That recording couldn't be added (${err.message}). Try mp3, FLAC or WAV.`); } return; }
+    store.data.songs.push(x); s.song = x.id; save();
+    if (my !== visit) return;                                      // you've left this page: the song is there, the chart can follow later
+    drawAfter(s, panel.score);
+    // Nothing to replace in a new song, so the drum part can go straight in.
+    if (!file || await findFit(s, x)) { if (my === visit) await copyTo(s, x); }
+  };
+}
+
+/** Put the chart in a song: where it was found, or else from the bar you typed. */
+async function copyTo(s, x) {
+  const msg = q('#scUseMsg'), fit = fitted?.song === x.id ? fitted.fit : null;
+  // Found by listening? Then count the song's beats the way the chart does.
+  if (fit) {
+    if (fit.bpm !== x.bpm) { x.bpm = fit.bpm; x.bpmSource = 'counted the way the chart is written'; }
+    x.offset = fit.offset; x.oneSet = true;                       // (oneSet: transcribing again keeps beat 1 here)
+    if (fit.map) { x.tempoMap = fit.map; delete x.fixedTempo; }
+  }
+  const src = panel.score, by = fit ? fit.bar : (parseInt(q('#scBar').value) || 1) - 1, { meter, meters, beats: shift } = shiftMeters(src, by);
+  x.meter = meter; if (meters) x.meters = meters; else delete x.meters;
+  // Tempo changes: the song keeps its own if it has any (or follows the band). Otherwise it gets the chart's.
+  const fresh = !x.tempos && !x.tempoMap && src.tempos ? shiftTempos(src, by) : null;
+  if (fresh?.tempos) {
+    x.tempos = fresh.tempos;
+    // The recording's own starting tempo is more exact than the chart's. But if the app detected it and it's very
+    // different, it's probably the tempo of another passage.
+    if (/^(detected|corrected)/.test(x.bpmSource || '') && Math.abs(fresh.bpm / x.bpm - 1) > 0.1) { x.bpm = fresh.bpm; x.bpmSource = 'from the chart'; }
+  }
+  const grid = gridFor(x);
+  const copy = { ...JSON.parse(JSON.stringify(src)), bpm: x.bpm, offset: x.offset || 0, source: CHART, feel: {}, meter };
+  if (meters) copy.meters = meters; else delete copy.meters;
+  delete copy.scan; delete copy.chart; delete copy.tempos; if (x.tempos) copy.tempos = x.tempos; if (x.tempoMap) copy.map = x.tempoMap;
+  for (const [k, f] of Object.entries(src.feel)) copy.feel[+k + shift] = f;
+  for (const n of copy.notes) { n.b += shift; n.p = n.b; n.t = grid.secAt(n.b); }
+  // The transcription is about to be replaced. Keep what was heard, so the chart can be lined up again after a correction.
+  const heard = await hitsOf(x); if (heard) await media.put(`${x.id}:heard`, { hits: heard, duration: x.audio?.duration || 0 });
+  await media.put(`${x.id}:drums`, copy);
+  x.drums = { notes: copy.notes.length, made: Date.now() }; s.song = x.id; save();
+  msg.innerHTML = `Done. <a href="#songs/${x.id}/practice">Open ${esc(x.title)}</a>.${fresh?.tempos ? ' The song has the chart\'s tempo changes now. Open its meter and tempo form to fine-tune where they start.' : src.tempos ? ' The song kept its own tempo, not the chart\'s tempo changes.' : ''}${fit ? '' : ' If it starts in the wrong place, copy it again with another bar number.'}`;
+  if (!x.audio) msg.innerHTML = `Done. <a href="#songs/${x.id}/practice">Open ${esc(x.title)}</a> and add its recording to see the drum part there. Then come back and press "Find where it fits" to line the two up.`;
 }
 
 const CHART = 'scanned chart';      // what a song's drum part says it was made from
@@ -397,14 +439,21 @@ async function hitsOf(song) {
   return old && Math.abs(old.duration - (song.audio?.duration || 0)) < 0.5 ? old.hits : null;       // (not if the song got another recording since)
 }
 
-/** Find where the chart sits in a song, and at what speed and with which repeats it was played. */
+/** Find where the chart sits in a song, and at what speed and with which repeats it was played. True if it was found. */
 async function findFit(s, song) {
   const say = t => { const m = q('#scFitMsg'); if (m) m.textContent = t; }, my = visit;
   fitted = null;
-  if (!song.bpm) return say(`"${song.title}" has no tempo yet. Open it and detect or type its BPM first.`);
-  const hits = await hitsOf(song);
+  if (ear) return;                                                 // already listening
+  let hits = await hitsOf(song);
   if (my !== visit) return;
-  if (!hits) return say(`There's no transcription of "${song.title}" to compare with. Open the song, transcribe its drums, then come back.`);
+  if (!hits || !song.bpm) {
+    if (!song.audio) return say(`"${song.title}" has no recording to compare with. Add one on the song's page, or type the bar number yourself.`);
+    const busy = on => { for (const id of ['#scFit', '#scUse', '#scSong', '#scBar']) { const b = q(id); if (b) b.disabled = on; } };
+    try { busy(true); hits = await listen(song, say, hits); }
+    catch (err) { if (my === visit) { ear = null; busy(false); say(`Couldn't listen to "${song.title}": ${err.message}.`); } return; }
+    if (my !== visit) return;
+    busy(false);
+  }
   say('Comparing…'); await new Promise(r => setTimeout(r, 30));     // let the message appear: this takes a few seconds on a phone
   if (my !== visit) return;
   const now = panel.score, c = now.chart, ways = [now];
@@ -423,6 +472,27 @@ async function findFit(s, song) {
   if (fit.which) change({ again: !c.again });
   fitted = { song: song.id, fit, order: routeText(order), text: text.join(' ') };
   drawAfter(s, panel.score);
+  return true;
+}
+
+/** Listen to a song that has no transcription, or no tempo, yet. Returns its hits and keeps them, so it's only needed once. */
+async function listen(song, say, hits) {
+  const my = visit; ear = { stop() {} };
+  say('Reading the recording…');
+  const sound = await soundOf(song); if (my !== visit) return;
+  if (!song.bpm) {
+    say('Finding the tempo…'); await new Promise(r => setTimeout(r, 30));
+    const r = detectTempo(sound, RATE, 4); if (!r) throw new Error('no steady tempo was found. Type the BPM on the song\'s page');
+    Object.assign(song, { bpm: r.bpm, offset: r.offset, bpmSource: 'detected from the audio' }); save();
+  }
+  if (!hits) {
+    ear = hear(sound, song, (v, t) => { if (my === visit) say(`${t} ${Math.round(v * 100)}%`); });
+    const r = await ear.done; if (my !== visit) return;
+    hits = r.hits.map(({ t, s, strength }) => ({ t, s, strength }));
+    await media.put(`${song.id}:heard`, { hits, duration: song.audio.duration });
+  }
+  ear = null;
+  return hits;
 }
 
 export default {

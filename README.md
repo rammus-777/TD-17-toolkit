@@ -77,7 +77,8 @@ offline once it has been opened once.
   Follows repeat signs, 1st/2nd endings, D.S. and coda, and (in PDFs) written
   instructions such as "half open hi hat". If the page names a sound the
   Toolkit doesn't have, it says so and asks what to play instead. Can find where
-  a chart starts in a song you've transcribed, and check its tempo.
+  a chart starts in a song's recording, and check its tempo. The song can be
+  added right there, with its recording.
 
 ## How the code is organised
 

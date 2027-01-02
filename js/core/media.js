@@ -11,7 +11,8 @@
      "<songId>:original"      the audio file you added (kept as-is, e.g. mp3)
      "<songId>:stem:drums"    a separated stem (see packPCM below)
      "<songId>:heard"         what the transcriber heard, kept when a scanned chart
-                              takes the place of the transcription
+                              takes the place of the transcription, or when the
+                              Scanner listened to the song itself
      "<songId>:file:<id>"     an attachment (sheet music image, PDF …)
 
    Song details (title, BPM, sections …) stay in storage.js with the rest
