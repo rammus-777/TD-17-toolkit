@@ -30,10 +30,11 @@ ROOT = Path(__file__).resolve().parent.parent   # the app folder (one up from to
 FOLDERS = ["css", "js", "icons", "vendor", "sounds"]       # folders the app loads files from
 TOP_FILES = ["index.html", "manifest.webmanifest"]
 SKIP = {".txt", ".md", ".py"}                    # licence and notes aren't needed offline
-# Big files only needed for splitting songs into stems (about 30 MB). They
-# aren't downloaded up front; the first split fetches them, and the
-# service worker keeps a copy from then on.
-SKIP_DIRS = ("vendor/ort/",)
+# Big files only needed for splitting songs into stems (about 30 MB) and for
+# opening PDFs in the Scanner (about 2 MB). They aren't downloaded up front;
+# the first split or PDF fetches them, and the service worker keeps a copy
+# from then on.
+SKIP_DIRS = ("vendor/ort/", "vendor/pdfjs/")
 
 
 def app_files():

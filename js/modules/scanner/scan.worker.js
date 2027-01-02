@@ -10,6 +10,7 @@
               one per line of music: the straightened picture, and the bars
               read from it (see readLine in read.js)
           meter: the time signature in force at the end of the page
+          tabs: how many lines of guitar tablature were skipped
         { type: 'error', message }
    ===================================================================== */
 
@@ -37,7 +38,7 @@ self.onmessage = async e => {
     let meter = e.data.meter;            // stays in force until the page prints another one
     post({ type: 'progress', done: 0.05, text: 'Finding the lines of music…' });
     const loading = model || ort.InferenceSession.create(MODEL, { executionProviders: ['wasm'] });
-    const { ink, staves } = findStaves({ w, h, d: Float32Array.from(gray) });
+    const { ink, staves, tabs } = findStaves({ w, h, d: Float32Array.from(gray) });
     model = await loading;
     const lines = [];
     for (const [i, s] of staves.entries()) {
@@ -51,6 +52,6 @@ self.onmessage = async e => {
       meter = bars[bars.length - 1]?.meter || meter;
       lines.push({ w: p.w, h: p.h, png: await picture(p), bars });
     }
-    post({ type: 'result', lines, meter });
+    post({ type: 'result', lines, meter, tabs });
   } catch (err) { post({ type: 'error', message: err?.message || String(err) }); }
 };

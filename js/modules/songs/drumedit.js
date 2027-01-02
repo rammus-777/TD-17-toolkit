@@ -35,7 +35,7 @@ import { store, esc } from '../../core/storage.js';
 import { media, unpackPCM } from '../../core/media.js';
 import { decodeFile, saveBlob, fileName, fmtTime, RATE, cssColor } from '../../core/audiofile.js';
 import { detectTempo } from '../../core/bpm.js';
-import { Grid, mapFor, sameMap } from '../../core/tempomap.js';
+import { Grid, mapFor, rightSpeed, sameMap } from '../../core/tempomap.js';
 import { findGhosts } from './ghosts.js';
 import { playHit, audio } from '../../core/audio.js';
 import { INSTRUMENTS, ALL_SOUNDS, KIT_SOUNDS, PERC_SOUNDS, voiceFor } from '../../core/kit.js';
@@ -728,6 +728,9 @@ export class DrumPanel {
       const kit = hits.filter(h => !INSTRUMENTS[h.s]?.perc), duration = shift + channels[0].length / RATE;
       if (!loopOnly && !s.fixedTempo) {
         const one = s.oneSet || !guessed ? s.offset || 0 : null;
+        // Now that we know the hits: was the tempo counted at half (or 2/3) speed? Only ask about a tempo the app found itself.
+        const fix = s.bpmSource === 'detected from the audio' && !s.tempoMap && rightSpeed(hits, s, duration);
+        if (fix) { Object.assign(s, fix, { bpmSource: 'corrected to fit the hits' }); this.useTempo(); }
         // Percussion counts too: congas keep time as well as a kit does.
         const map = mapFor(hits, s, duration, one);
         if (map || s.tempoMap) {

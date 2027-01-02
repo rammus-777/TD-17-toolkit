@@ -27,6 +27,9 @@
      its recent average AND above a threshold (pickPeaks). Drums that can't
      sound at the same moment (open and closed hi-hat, say) compete: only
      the likeliest one is kept.
+     Fast playing needs a second rule (fastPeaks): in a blast beat or a
+     double bass run the next hit arrives before the average has settled, so
+     "clearly above its recent average" stops working.
    ===================================================================== */
 
 import { fft } from '../../core/bpm.js';
@@ -40,15 +43,18 @@ export const DRUMS = ['kick', 'snare', 'sideStick', 'hihat', 'hihatOpen', 'hhfoo
 // Which of ADTOF's five sounds (kick, snare, toms, hi-hat, cymbals) each belongs to.
 const BROAD = [0, 1, 1, 3, 3, 3, 2, 2, 2, 4, 4, 4, 1];
 /* Drums that compete for the same moment, and how sure the models must be
-   before it counts as a hit. The thresholds were chosen on hand-annotated
-   recordings of real drums. */
+   before it counts as a hit. `min` is for the ordinary rule (how far above
+   the recent average), chosen on hand-annotated recordings of real drums.
+   `peak` and `run` are for fast playing, see fastPeaks(). They were chosen on
+   those recordings and on made-up metal drum parts together, so that metal
+   gains without the other music losing. */
 export const DRUM_SETS = [
-  { of: [0], min: 0.36 },              // kick
-  { of: [1, 12, 2], min: 0.24 },       // snare, rimshot, side stick
-  { of: [3, 4, 5], min: 0.32 },        // hi-hat: closed, open, pedal
-  { of: [6, 7, 8], min: 0.40 },        // toms
-  { of: [9], min: 0.28 },              // crash
-  { of: [10, 11], min: 0.28 }          // ride, ride bell
+  { of: [0], min: 0.36, peak: 0.40, run: 0.10 },        // kick
+  { of: [1, 12, 2], min: 0.24, peak: 0.40, run: 0.10 }, // snare, rimshot, side stick
+  { of: [3, 4, 5], min: 0.32, peak: 0.40 },             // hi-hat: closed, open, pedal
+  { of: [6, 7, 8], min: 0.40, peak: 0.40 },             // toms
+  { of: [9], min: 0.28, peak: 0.25 },                   // crash
+  { of: [10, 11], min: 0.28, peak: 0.35 }               // ride, ride bell
 ];
 // How much to trust each drum when choosing between them (1 unless listed).
 // The model calls out the ride bell too often, so it needs a stronger case.
@@ -113,11 +119,13 @@ export function blend(broad, fine, frames) {
  */
 export function decode(act, frames, width, sets, trust = {}) {
   const hits = [];
-  for (const { of, min } of sets) {
+  for (const { of, min, peak, run } of sets) {
     // The set's curve: whichever of its drums is likeliest at each moment.
     const curve = new Float32Array(frames);
     for (let f = 0; f < frames; f++) for (const c of of) curve[f] = Math.max(curve[f], Math.min(1, act[f * width + c]));
-    for (const p of pickPeaks(curve, min)) {
+    let found = pickPeaks(curve, min);
+    if (peak) found = fastPeaks(curve, found, peak, run);
+    for (const p of found) {
       // Which drum: the likeliest within 10 ms either side of the peak.
       const f0 = Math.round(p.t * FPS); let best = of[0], bv = -1;
       for (const c of of) for (let f = Math.max(0, f0 - 1); f <= Math.min(frames - 1, f0 + 1); f++) {
@@ -292,4 +300,46 @@ export function pickPeaks(act, threshold) {
   for (const i of peaks) { if (group.length && i - group[group.length - 1] > COMBINE) flush(); group.push(i); }
   flush();
   return kept.map(i => ({ t: i / FPS, strength: act[i] }));
+}
+
+/**
+ * The hits pickPeaks() misses when the playing is fast. Returns all hits, old and new, in order.
+ *
+ * WHY: pickPeaks asks "is this clearly above the average of the last 0.1 s?". At
+ * 240 BPM, 16ths are 62 ms apart, so that average is full of the hits just before.
+ * Each new one then hardly stands out, and in a test blast beat only 1 kick
+ * in 6 survived, although the model had heard nearly all of them.
+ *
+ * So here a hit is a hill with a DIP on both sides: the curve must fall to half
+ * its height or less, within 50 ms, before and after. That works at any speed.
+ *   peak  how high the hill must be (0…1)
+ *   run   a lower height that's enough in the middle of a run: with at
+ *         least three sure hits within 0.2 s, on both sides of it. A drummer's feet
+ *         don't skip one stroke of a fast run, so a faint hill there is most
+ *         likely a real hit. Left out = don't do this for this drum.
+ */
+export function fastPeaks(act, found, peak, run = null) {
+  const n = act.length, NEAR = 4, DIP = 5, WINDOW = 20;     // in frames of 10 ms
+  const lowest = (a, b) => { let m = Infinity; for (let i = Math.max(0, a); i <= Math.min(n - 1, b); i++) m = Math.min(m, act[i]); return m; };
+  const hill = i => {
+    if (act[i] < act[i - 1] || act[i] <= act[i + 1]) return false;
+    for (let k = Math.max(0, i - NEAR + 1); k <= Math.min(n - 1, i + NEAR - 1); k++) if (act[k] > act[i]) return false;
+    return Math.max(lowest(i - DIP, i - 1), lowest(i + 1, i + DIP)) <= act[i] / 2;
+  };
+  // Every hill high enough to matter that isn't (right next to) a hit we already have.
+  const taken = new Uint8Array(n), hits = new Uint8Array(n);
+  const mark = i => { hits[i] = 1; taken.fill(1, Math.max(0, i - NEAR + 1), i + NEAR); };
+  for (const p of found) mark(Math.round(p.t * FPS));
+  const out = [...found], add = i => out.push({ t: i / FPS, strength: act[i] }), faint = [];
+  for (let i = 1; i < n - 1; i++) {
+    if (act[i] < (run ?? peak) || taken[i] || !hill(i)) continue;
+    if (act[i] >= peak) { add(i); mark(i); } else faint.push(i);
+  }
+  for (const i of faint) {
+    if (taken[i]) continue;
+    let before = 0, after = 0;
+    for (let k = 1; k <= WINDOW; k++) { before += hits[i - k] || 0; after += hits[i + k] || 0; }
+    if (before && after && before + after >= 3) add(i);     // (not marked: a faint hit can't vouch for the next one)
+  }
+  return out.sort((a, b) => a.t - b.t);
 }

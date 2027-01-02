@@ -232,6 +232,71 @@ function otherTempo(hits, song, duration, now, bpb) {
 }
 
 /**
+ * Is a tempo the app worked out itself counted at the right speed?
+ *
+ * TWICE AS FAST. Ask people to tap along to fast metal and many will tap at half speed, and
+ * so does the detector: it prefers tempos near 120. But a blast beat at 200 BPM
+ * counted as 100 comes out as a page full of 32nds, and its triplets don't fit the
+ * grid at all. The clue is in the drums: if a good share of the kick, snare and tom
+ * hits fall on the 32nds BETWEEN the 16ths, the beat is being counted too slowly.
+ * (On a metal album with printed tempos, about 40% do when the tempo is halved and
+ * 8% when it's right. Funk and rock ghost notes sit on the 16ths.)
+ * Also tries the 2/3 and 3/4 mistakes, see otherTempo().
+ *
+ * Never use this on a tempo someone typed in.
+ * Returns the corrected { bpm, offset }, or null if the tempo is fine.
+ */
+export function rightSpeed(hits, song, duration) {
+  const r = trackBeats(hits, song, duration); if (!r) return null;
+  const other = otherTempo(hits, song, duration, r, song.meter ? song.meter[0] * 4 / song.meter[1] : 4);
+  const g = new Grid({ map: (other || r).map }), base = other ? other.bpm : song.bpm;
+  const drums = hits.filter(h => ['kick', 'snare', 'rimshot', 'tomHigh', 'tomMid', 'tomFloor'].includes(h.s));
+  let between = 0;
+  for (const h of drums) { const x = g.beatAt(h.t) * 8, k = Math.round(x); if (k % 2 && Math.abs(x - k) < 0.25) between++; }   // (the 0.25 keeps triplets out)
+  const twice = base <= 150 && drums.length >= 60 && between / drums.length > 0.25;
+  if (!twice && !other) return null;
+  const fit = fitSteady(hits, { bpm: base * (twice ? 2 : 1), offset: song.offset || 0 });
+  // A band that drifts has no exact tempo to find. mapFor() deals with that, and with its 2/3 mistakes.
+  return twice || isSteady(hits, fit) ? fit : null;
+}
+
+/**
+ * Fine-tune a steady tempo: of all tempos within half a percent, the one where the
+ * hits sit most neatly on the 16ths. Doubling a tempo also doubles its rounding
+ * error, and at 200 BPM a tenth of a BPM adds up to a whole 16th within a song.
+ */
+function fitSteady(hits, { bpm, offset }) {
+  let best = { v: -1 };
+  for (let b = bpm * 0.995; b <= bpm * 1.005; b += 0.01) { const c = clock(hits, b); if (c.v > best.v) best = { ...c, b }; }
+  // Keep beat 1 where it was, moved onto the nearest 16th.
+  const step = 15 / best.b, k = Math.round(offset / step - best.turn);
+  return { bpm: Math.round(best.b * 100) / 100, offset: Math.max(0, Math.round((k + best.turn) * step * 1000) / 1000) };
+}
+// The clock-face average of neatness() below, for a fixed tempo. v: how long it is, turn: where in a 16th it points.
+function clock(hits, bpm) {
+  let x = 0, y = 0;
+  for (const h of hits) { const a = 2 * Math.PI * 4 * h.t * bpm / 60; x += Math.cos(a); y += Math.sin(a); }
+  return { v: hits.length ? Math.hypot(x, y) / hits.length : 0, turn: Math.atan2(y, x) / (2 * Math.PI) };
+}
+
+/**
+ * Was this recorded to a click at exactly this tempo? Then every stretch of the song
+ * places its hits at the same spot of the grid, however loosely they're played. So compare
+ * how neat the whole song is with how neat its 10-second pieces are on
+ * their own. To a click they're nearly the same (0.8 or more on the metal album); with a band
+ * that drifts, the pieces are neat but disagree with each other (0.3 or less).
+ *
+ * It matters because following the beat through a fast, complex song isn't safe: on that
+ * album the tracker slipped by a few beats in every song, mostly where the rhythm changed.
+ */
+function isSteady(hits, { bpm }) {
+  const pieces = new Map(); for (const h of hits) { const k = Math.floor(h.t / 10); if (!pieces.has(k)) pieces.set(k, []); pieces.get(k).push(h); }
+  let n = 0, sum = 0;
+  for (const p of pieces.values()) if (p.length >= 20) { n += p.length; sum += clock(p, bpm).v * p.length; }
+  return n > 0 && pieces.size >= 6 && clock(hits, bpm).v > 0.6 * sum / n;
+}
+
+/**
  * Should this song use a tempo map? Only when a fixed tempo really drifts
  * away from it: by more than a fifth of a beat (most of a 16th) at some point.
  * Songs recorded to a click keep their single number. What counts is the gap
@@ -244,6 +309,7 @@ function otherTempo(hits, song, duration, now, bpb) {
  * the song's BPM was wrong), or null.
  */
 export function mapFor(hits, song, duration, one = null, always = false) {
+  if (!always && isSteady(hits, song)) return null;
   let r = trackBeats(hits, song, duration); if (!r) return null;
   const bpb = song.meter ? song.meter[0] * 4 / song.meter[1] : 4, fixed = new Grid(song);
   const other = otherTempo(hits, song, duration, r, bpb);

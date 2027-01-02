@@ -5,7 +5,8 @@
      #scanner/<id>   one chart: its photos, then the notes read from them
 
    THE STEPS
-   1. You choose photos of the pages, in order.
+   1. You choose photos of the pages, in order, or a PDF (pdf.js turns its
+      pages into pictures).
    2. scan.worker.js reads each one (staves.js finds the lines of music,
       the model and read.js read them).
    3. chart.js turns that into a drum part, using the chart's legend: which
@@ -27,6 +28,7 @@ import { FinderPanel } from '../finder/panel.js';
 import { beatsPerBar } from '../songs/drumscore.js';
 import { ChartPlayer } from './chartplayer.js';
 import * as chart from './chart.js';
+import { isPdf, pdfPages } from './pdf.js';
 
 const METERS = ['4/4', '3/4', '2/4', '5/4', '6/8', '12/8', '9/8', '7/8', '5/8', '2/2'];
 const MAX_SIDE = 3400;            // bigger photos are shrunk to this: enough detail, far less work
@@ -48,17 +50,19 @@ function listScreen() {
   el.innerHTML = `
     <div class="page scanner">
       <h1>Scanner</h1>
-      <p>Turns photos of printed drum music into notation you can play, loop and correct. It reads standard and handwritten-style ("jazz") music fonts.</p>
+      <p>Turns photos or PDFs of printed drum music into notation you can play, loop and correct. It reads standard and handwritten-style ("jazz") music fonts.</p>
       <section class="card">
         <h2>New scan</h2>
         <div class="trow">
           <label class="grow">Name <input type="text" id="scTitle" placeholder="e.g. the song or exercise" maxlength="80"></label>
-          <label class="filebtn primary">Choose photos <input type="file" id="scFiles" accept="image/*" multiple hidden></label>
+          <label>PDF pages <input type="text" id="scWhich" placeholder="all, or 3-6" size="10" maxlength="60"></label>
+          <label class="filebtn primary">Choose photos or a PDF <input type="file" id="scFiles" accept="image/*,application/pdf,.pdf" multiple hidden></label>
         </div>
         <ul class="tips">
           <li>One photo per page, chosen in reading order. You can reorder them afterward.</li>
-          <li>Flat, sharp and evenly lit works best. Fill the picture with the page.</li>
-          <li>It reads music on a five-line staff. Handwriting and one- or two-line percussion staves don't work yet.</li>
+          <li>A PDF is easiest to read, if you have one. From a long one, type the pages you want first.</li>
+          <li>For photos, flat, sharp and evenly lit works best. Fill the picture with the page.</li>
+          <li>It reads music on a five-line staff. Handwriting and one- or two-line percussion staves don't work yet. Guitar tablature is skipped.</li>
         </ul>
         <p class="warn" id="scMsg" role="status"></p>
       </section>
@@ -73,13 +77,21 @@ function listScreen() {
   q('#scFiles').onchange = async e => {
     const files = [...e.target.files]; if (!files.length) return;
     const s = { id: 'sc' + newId(), title: q('#scTitle').value.trim() || files[0].name.replace(/\.[^.]+$/, ''), created: Date.now(), meter: [4, 4], pages: [], legend: {} };
-    try { await addPages(s, files); store.data.scans.push(s); save(); location.hash = `#scanner/${s.id}`; }
-    catch (err) { q('#scMsg').textContent = `Couldn't save the photos: ${err.message}`; }
+    try { await addPages(s, files, q('#scWhich').value, q('#scMsg')); store.data.scans.push(s); save(); location.hash = `#scanner/${s.id}`; }
+    catch (err) { e.target.value = ''; media.delPrefix(`${s.id}:`); q('#scMsg').textContent = `Couldn't add that: ${err.message}.`; }
   };
 }
-async function addPages(s, files) {
+/** Photos and PDFs → pages of this scan. `which`: the PDF pages wanted, as typed. `msg`: where to say what's happening. */
+async function addPages(s, files, which, msg) {
   await media.persist();
-  for (const f of files) { const id = newId(); await media.put(`${s.id}:photo:${id}`, f); s.pages.push({ id, name: f.name, rot: 0 }); }
+  const my = visit, add = [];
+  for (const f of files) {
+    const list = isPdf(f) ? await pdfPages(f, which, (i, n) => { if (my === visit) msg.textContent = `Opening page ${i} of ${n}…`; }) : [{ name: f.name, blob: f }];
+    add.push(...list);
+  }
+  // Only once everything has opened, so a bad file doesn't leave half a scan.
+  for (const { name, blob } of add) { const id = newId(); await media.put(`${s.id}:photo:${id}`, blob); s.pages.push({ id, name, rot: 0 }); }
+  if (my === visit) msg.textContent = '';
 }
 
 /* ---------- one chart ---------- */
@@ -117,7 +129,8 @@ async function drawPages(s, open) {
         <button data-a="turn" aria-label="Turn page ${i + 1}">⟳ Turn</button><button data-a="del" aria-label="Remove page ${i + 1}">✕</button></div></li>`).join('')}</ol>
     <div class="trow">
       <label>Time signature <select id="scMeter">${METERS.map(m => `<option ${m === s.meter.join('/') ? 'selected' : ''}>${m}</option>`).join('')}</select></label>
-      <label class="filebtn">Add pages <input type="file" id="scMore" accept="image/*" multiple hidden></label>
+      <label>PDF pages <input type="text" id="scWhich" placeholder="all, or 3-6" size="10" maxlength="60"></label>
+      <label class="filebtn">Add pages <input type="file" id="scMore" accept="image/*,application/pdf,.pdf" multiple hidden></label>
       <button id="scRead" class="primary" ${s.pages.length ? '' : 'disabled'}>${s.bars ? 'Read the pages again' : 'Read the music'}</button>
     </div>
     <p class="hint">If the page prints its own time signature, that one is used instead. Reading takes a few seconds per page (longer on a phone).</p>
@@ -133,7 +146,11 @@ async function drawPages(s, open) {
     save(); drawPages(s, true);
   };
   q('#scMeter').onchange = e => { s.meter = e.target.value.split('/').map(Number); save(); };
-  q('#scMore').onchange = async e => { await addPages(s, [...e.target.files]); save(); drawPages(s, true); };
+  q('#scMore').onchange = async e => {
+    const my = visit;
+    try { await addPages(s, [...e.target.files], q('#scWhich').value, q('#scMsg')); save(); if (my === visit) drawPages(s, true); }
+    catch (err) { if (my === visit) { e.target.value = ''; q('#scMsg').textContent = `Couldn't add that: ${err.message}.`; } }
+  };
   const twice = (b, text, fn) => { b.onclick = () => { if (b.dataset.armed) fn(); else { b.dataset.armed = '1'; b.textContent = text; } }; };
   if (s.bars) twice(q('#scRead'), 'Tap again: replaces the notes, edits included', () => readAll(s)); else q('#scRead').onclick = () => readAll(s);
   twice(q('#scDel'), 'Tap again to delete the photos and notes', async () => {
@@ -163,16 +180,16 @@ async function readAll(s) {
   msg.textContent = ''; work.hidden = false; q('#scRead').disabled = true;
   panel?.dispose(); panel = null; player?.dispose(); player = null; q('#scDrums').hidden = q('#scAfter').hidden = q('#scFinder').hidden = true; q('#scResult').innerHTML = '';
   const show = (i, done, text) => { q('#scProg').value = (i + done) / s.pages.length; q('#scProgText').textContent = s.pages.length > 1 ? `Page ${i + 1} of ${s.pages.length}: ${text}` : text; };
-  let stop = false, meter = s.meter;     // a time signature also carries over to the next page
+  let stop = false, tabs = 0, meter = s.meter;     // a time signature also carries over to the next page
   try {
     worker = new Worker(new URL('./scan.worker.js', import.meta.url), { type: 'module' });
     const cancelled = new Promise((_, no) => { q('#scStop').onclick = () => { stop = true; worker?.terminate(); no(new Error('stopped')); }; });
     work.scrollIntoView({ block: 'nearest' });
     for (const [i, p] of s.pages.entries()) {
-      show(i, 0, 'opening the photo…');
+      show(i, 0, 'opening it…');
       const g = await grayOf(await media.get(`${s.id}:photo:${p.id}`), p.rot);
       const res = await Promise.race([cancelled, new Promise((ok, no) => {
-        worker.onmessage = e => { const m = e.data; if (m.type === 'progress') { if (my === visit) show(i, m.done, m.text); } else if (m.type === 'result') { meter = m.meter; ok(m.lines); } else no(new Error(m.message)); };
+        worker.onmessage = e => { const m = e.data; if (m.type === 'progress') { if (my === visit) show(i, m.done, m.text); } else if (m.type === 'result') { meter = m.meter; tabs += m.tabs; ok(m.lines); } else no(new Error(m.message)); };
         worker.onerror = e => no(new Error(e.message || 'the scanner stopped unexpectedly'));
         worker.postMessage({ ...g, meter }, [g.gray.buffer]);
       })]);
@@ -180,8 +197,9 @@ async function readAll(s) {
       pages.push(res);
     }
     const all = chart.listBars(pages.map(p => p.map(l => l.bars)));
+    if (!all.length && tabs) throw new Error('this looks like guitar tablature with no other music on the page');
     if (!all.length) throw new Error('no drum music was found. Is the page the right way up? You can turn it under Pages');
-    s.ghosts = chart.plainIsGhost(all); s.bars = all.length; s.checked = [];
+    s.ghosts = chart.plainIsGhost(all); s.bars = all.length; s.checked = []; s.tabs = tabs;
     const score = chart.toScore(all, { legend: s.legend, ghosts: s.ghosts });
     await media.put(`${s.id}:read`, pages); await media.put(`${s.id}:drums`, score); save();
     await drawPages(s, false); showChart(s, pages, score);
@@ -215,7 +233,7 @@ async function showChart(s, pages, score) {
 function drawChecks(s, per) {
   const list = bars.map((b, i) => b.unsure || b.check ? i : -1).filter(i => i >= 0), done = new Set(s.checked || []);
   const repeats = bars.some(b => b.repeat && /repeat/.test(b.repeat));
-  q('#scResult').innerHTML = `<p>Read <b>${bars.length} bars</b>. ${list.length ? `${list.length === 1 ? 'This one was' : `These ${list.length} were`} harder to read, so check ${list.length === 1 ? 'it' : 'them'} against the photo.${bars.some(b => b.unsure) ? ' Red ones don\'t add up to a full bar, so something is certainly wrong there.' : ''}` : 'It was sure of every bar. A quick look against the photo is still wise.'}</p>
+  q('#scResult').innerHTML = `${s.tabs ? '<p class="warn">There\'s guitar tablature on these pages, so this is probably a guitar part. Tablature is skipped, and the notes above it are read as if they were drums. Use the drum part of the same music if you have it.</p>' : ''}<p>Read <b>${bars.length} bars</b>. ${list.length ? `${list.length === 1 ? 'This one was' : `These ${list.length} were`} harder to read, so check ${list.length === 1 ? 'it' : 'them'} against the photo.${bars.some(b => b.unsure) ? ' Red ones don\'t add up to a full bar, so something is certainly wrong there.' : ''}` : 'It was sure of every bar. A quick look against the photo is still wise.'}</p>
     ${list.length ? `<div class="trow checks">${list.map(i => `<button data-bar="${i}" class="${bars[i].unsure ? 'bad' : ''} ${done.has(i) ? 'done' : ''}">${i + (s.first ?? 1)}</button>`).join('')}</div>` : ''}
     <p><label>The first bar is number <input type="number" id="scFirst" value="${s.first ?? 1}" min="-9" max="999"></label> <span class="hint">to match the numbers in your book</span></p>
     ${repeats ? '<p class="hint">This chart has repeat signs. They aren\'t followed yet: each bar plays once, in the order printed.</p>' : ''}`;
