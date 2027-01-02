@@ -187,6 +187,51 @@ export const shiftMap = (map, sec) => ({ ...map, times: map.times.map(t => Math.
 export const sameMap = (a, b) => (!a && !b) || (!!a && !!b && a.first === b.first && a.times.length === b.times.length && a.times[0] === b.times[0] && a.times.at(-1) === b.times.at(-1));
 
 /**
+ * How neatly do the hits sit on the 16ths of these beats? 1 = exactly, 0 = anywhere.
+ * Think of each 16th as one turn of a clock face, and each hit as a hand pointing
+ * at where in the turn it fell. If the hits are on the grid, the hands all
+ * point the same way and their average is long; if not, they cancel out.
+ * (On our test songs the right tempo scores 0.77 or more, a wrong one 0.15 or less.)
+ */
+export function neatness(map, hits) {
+  const g = new Grid({ map }); let x = 0, y = 0;
+  for (const h of hits) { const a = 2 * Math.PI * 4 * g.beatAt(h.t); x += Math.cos(a); y += Math.sin(a); }
+  return hits.length ? Math.hypot(x, y) / hits.length : 0;
+}
+
+/** How much of the music comes back, on the same drum, `lag` beats later (0…1). */
+function repeats(map, hits, lag) {
+  const g = new Grid({ map }), seen = new Set(), at = [];
+  for (const h of hits) { const k = Math.round(g.beatAt(h.t) * 4); at.push([k, h.s]); seen.add(k + h.s); }
+  return at.filter(([k, s]) => seen.has(k + lag * 4 + s)).length / at.length;
+}
+
+/**
+ * The tempo detector's classic mistake is to count a beat that's 2/3 or 3/4 as fast as the
+ * real one (or 3/2, 4/3). In Latin music it's easy to see why: a clave or a tumbao is full
+ * of notes three 8ths apart, and those make a convincing beat of their own.
+ * So if NOTHING lines up at the tempo we were given, try those four.
+ * Returns a better trackBeats() result, or null to keep the one we have.
+ */
+function otherTempo(hits, song, duration, now, bpb) {
+  if (neatness(now.map, hits) >= 0.35) return null;      // it fits well enough: leave it alone
+  let best = null, top = 0.6;
+  for (const x of [3 / 2, 4 / 3, 3 / 4, 2 / 3]) {
+    const r = trackBeats(hits, { ...song, bpm: song.bpm * x }, duration), fit = r ? neatness(r.map, hits) : 0;
+    // A song in triplets also looks neat at 3/2 of its tempo, and mustn't be changed.
+    // The bars tell them apart: at the right tempo the music repeats every bar, and
+    // at the wrong one it repeats after a bar of the tempo we started with.
+    const old = Math.round(bpb * r?.bpm / song.bpm * 4) / 4;
+    if (fit > top && repeats(r.map, hits, bpb) > repeats(r.map, hits, old)) {
+      // The faster tempos go first, and a slower one has to be clearly better: half the
+      // right tempo always looks a bit neater, because its 16ths are twice as far apart.
+      best = r; top = fit + 0.15;
+    }
+  }
+  return best;
+}
+
+/**
  * Should this song use a tempo map? Only when a fixed tempo really drifts
  * away from it: by more than a fifth of a beat (most of a 16th) at some point.
  * Songs recorded to a click keep their single number. What counts is the gap
@@ -195,11 +240,14 @@ export const sameMap = (a, b) => (!a && !b) || (!!a && !!b && a.first === b.firs
  *   hits       from the transcriber (or the notes of a saved transcription)
  *   song       { bpm, offset, meter }
  *   one        when beat 1 is, if that's known; otherwise it's guessed
- * Returns the map to store with the song ({ first, times, low, high }), or null.
+ * Returns the map to store with the song ({ first, times, low, high }, and bpm if
+ * the song's BPM was wrong), or null.
  */
 export function mapFor(hits, song, duration, one = null, always = false) {
-  const r = trackBeats(hits, song, duration); if (!r) return null;
+  let r = trackBeats(hits, song, duration); if (!r) return null;
   const bpb = song.meter ? song.meter[0] * 4 / song.meter[1] : 4, fixed = new Grid(song);
+  const other = otherTempo(hits, song, duration, r, bpb);
+  if (other) r = other;
   // How far is each tracked beat from where the fixed tempo puts it? Averaged
   // over 8 beats, so one loosely played bar doesn't count as drifting.
   const from = hits[0].t, to = hits[hits.length - 1].t, off = [];
@@ -208,5 +256,6 @@ export function mapFor(hits, song, duration, one = null, always = false) {
   const mid = [...calm].sort((a, b) => a - b)[calm.length >> 1], worst = Math.max(0, ...calm.map(x => Math.abs(x - mid)));
   if (!always && worst < 0.2) return null;
   const map = one == null && Number.isInteger(bpb) ? findOne(r.map, hits, bpb) : setOne(r.map, one ?? song.offset ?? 0, bpb);
-  return { ...map, low: Math.round(r.low), high: Math.round(r.high) };
+  // `bpm` is only there when the song's own BPM turned out to be wrong: the caller should correct it.
+  return { ...map, low: Math.round(r.low), high: Math.round(r.high), ...(other && { bpm: Math.round(r.bpm * 10) / 10 }) };
 }

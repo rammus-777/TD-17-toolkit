@@ -22,7 +22,6 @@ import { media, packPCM, unpackPCM, newId, fmtBytes } from '../../core/media.js'
 import { decodeFile, wavBlob, saveBlob, fileName, fmtTime, RATE } from '../../core/audiofile.js';
 import { detectTempo } from '../../core/bpm.js';
 import { Grid, mapFor, setOne, shiftMap } from '../../core/tempomap.js';
-import { INSTRUMENTS } from '../../core/kit.js';
 import { logPanel, RATINGS } from '../../core/practice.js';
 import { SongPlayer, MIN_RATE, MAX_RATE } from './player.js';
 import { Wave, peaksOf } from './wave.js';
@@ -771,9 +770,11 @@ function setupTempo(s) {
     else {
       const score = await media.get(`${s.id}:drums`);
       // Only hits that were really heard: filled-in ghost notes are placed on the beats, so they'd prove nothing.
-      const hits = (score?.notes || []).filter(n => !n.pooled && !INSTRUMENTS[n.s]?.perc).sort((a, b) => a.t - b.t);
+      // Percussion counts too: a song may have no drum kit, and congas keep the beat as well as a hi-hat does.
+      const hits = (score?.notes || []).filter(n => !n.pooled).sort((a, b) => a.t - b.t);
       const map = mapFor(hits, s, player?.duration || s.audio?.duration || 0, s.offset || 0, true);
       if (!map) { e.target.checked = false; q('#sFollowHint').textContent = 'There are too few drum hits in this song to follow.'; return; }
+      if (map.bpm) { s.bpm = map.bpm; s.bpmSource = 'corrected to fit the hits'; q('#sBpm').value = s.bpm; }   // it had been counted at the wrong speed
       s.tempoMap = map; s.offset = Math.round(beatInfo(s).grid.secAt(0) * 1000) / 1000;
     }
     changed();
