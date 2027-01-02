@@ -350,9 +350,21 @@ export const voices = {
   hhOpen(t, v) { metal(t, v * 0.45, 0.4, 6500); noiseHit(t, 'highpass', 8000, v * 0.2, 0.35); },
   hhOpenMetal(t, v) { metal(t, v * 0.42, 0.32, 7500); noiseHit(t, 'highpass', 9000, v * 0.22, 0.28); },
   hhOpenRock(t, v) { metal(t, v * 0.42, 0.5, 6000); noiseHit(t, 'highpass', 7500, v * 0.22, 0.45, roomBus()); },
+  /* Half-open hi-hat: the cymbals touch loosely and sizzle against each other, so it's
+     shorter than an open one and has more hiss than ring. */
+  hhHalf(t, v) { metal(t, v * 0.34, 0.2, 6500); noiseHit(t, 'highpass', 7000, v * 0.32, 0.24); },
+  hhHalfMetal(t, v) { metal(t, v * 0.32, 0.16, 7500); noiseHit(t, 'highpass', 8000, v * 0.32, 0.19); },
+  hhHalfRock(t, v) { metal(t, v * 0.32, 0.24, 6000); noiseHit(t, 'highpass', 6500, v * 0.32, 0.28); },
+  hhHalf808(t, v) { metal808(t, v * 0.75, 0.2); },
   rideBell(t, v) { partials(t, 'sine', [990, 1520, 2380], { type: 'highpass', freq: 700 }, v * 0.42, 0.7); },
   rideBellMetal(t, v) { partials(t, 'sine', [1050, 1660, 2510, 3330], { type: 'highpass', freq: 800 }, v * 0.48, 0.6); },
   sideStick(t, v) { tone(t, 'triangle', 1750, 1100, v * 0.8, 0.04); noiseHit(t, 'bandpass', 2600, v * 0.6, 0.03); },
+  /* Tom cross-stick: the same click as a side stick, but over a tom's deeper
+     shell and without snare wires, so it's lower and rounder. */
+  tomCrossStick(t, v) { tone(t, 'triangle', 1150, 800, v * 0.7, 0.045); tone(t, 'sine', 210, 180, v * 0.45, 0.12); noiseHit(t, 'bandpass', 1900, v * 0.5, 0.025); },
+  /* Ride played as a crash: the shoulder of the stick on the edge. A wash like a crash, but
+     darker, and with a bit of the ride's ping left. */
+  rideCrash(t, v) { metal(t, v * 0.36, 1.1, 3200); noiseHit(t, 'highpass', 3800, v * 0.26, 0.9); tone(t, 'sine', 2900, 0, v * 0.04, 0.5); },
   /* Rimshot: stick on the head and the rim at once. The snare plus a loud,
      ringing crack from the rim, which is what sets it apart. */
   rimshot(t, v) {

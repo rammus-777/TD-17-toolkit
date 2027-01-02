@@ -33,8 +33,9 @@ SKIP = {".txt", ".md", ".py"}                    # licence and notes aren't need
 # Big files only needed for splitting songs into stems (about 30 MB) and for
 # opening PDFs in the Scanner (about 2 MB). They aren't downloaded up front;
 # the first split or PDF fetches them, and the service worker keeps a copy
-# from then on.
-SKIP_DIRS = ("vendor/ort/", "vendor/pdfjs/")
+# from then on. The same goes for the recorded Acoustic kit (about 4 MB), which is
+# fetched when you first choose it.
+SKIP_DIRS = ("vendor/ort/", "vendor/pdfjs/", "sounds/acoustic/")
 
 
 def app_files():

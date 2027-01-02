@@ -22,17 +22,20 @@ import { INSTRUMENTS, ALL_SOUNDS, voiceFor, setKit } from '../../core/kit.js';
 import { saveBlob, decodeFile } from '../../core/audiofile.js';
 import { isAudioName, parseAiff } from '../../core/oneshot.js';
 import * as kits from '../../core/kits.js';
+import { acoustic } from '../../core/recorded.js';
 
 const AUDIO_TYPES = '.wav,.aif,.aiff,.mp3,.flac,.ogg,.m4a,audio/*';
 let el, toastTimer, visit = 0;                 // `visit` changes when the screen does, so slow work can tell it's no longer wanted
 const $ = id => el.querySelector('#' + id);
 const onKit = () => { if (el && $('kList')) drawList(); };
+const onRecorded = e => { if (e.detail === acoustic) onKit(); };      // the Acoustic kit's download started, finished or failed
 
 /* ---------- hearing things ---------- */
 
 function start() { const ctx = audio.ensure(); ctx.resume(); return ctx.currentTime + 0.05; }
 
-function hear(kitId, lane) { const t = start(); playHit(voiceFor(lane, kitId), t, 0.85); }
+// The first time, this waits for the kit's recordings. (start() comes first: browsers only allow sound straight after a tap.)
+async function hear(kitId, lane) { const t = start(), my = visit; await kits.loadKit(kitId); if (my === visit) playHit(voiceFor(lane, kitId), Math.max(t, audio.now + 0.02), 0.85); }
 
 /* A short demo: one bar of eighth notes at 110 BPM, then a run down the
    toms into a crash, so most of the kit is heard in about four seconds. */
@@ -96,6 +99,10 @@ function listScreen() {
   $('kFiles').onchange = e => { const f = [...e.target.files]; e.target.value = ''; if (f.length) openFiles(f, null, $('kMsg')); };
 }
 
+// What to say about the Acoustic kit's recordings, which aren't downloaded until you want them.
+const RECORDINGS = { none: 'Its sounds (about 4 MB) download when you first play it.', loading: 'Downloading its sounds…', ready: '',
+  failed: "Its sounds couldn't be downloaded, so you hear Rock's instead. Check your connection, then press Hear." };
+
 function drawList() {
   const now = store.settings.kit, only = kits.shownKits().length < 2;
   $('kList').innerHTML = kits.allKits().map(id => {
@@ -104,7 +111,7 @@ function drawList() {
     return `<li data-id="${esc(id)}" class="${on ? '' : 'off'}">
       <label class="chk" title="Show in the kit menus"><input type="checkbox" data-a="show" ${on ? 'checked' : ''} ${on && only ? 'disabled' : ''} aria-label="Show ${name} in the kit menus"></label>
       <div class="kname"><b>${name}</b>${id === now ? '<span class="tag">In use</span>' : ''}
-        <span class="hint">${mine ? `Your kit, from ${esc(kits.kitName(mine.base))}, ${n} sound${n === 1 ? '' : 's'} changed` : 'Built in'}</span></div>
+        <span class="hint">${mine ? `Your kit, from ${esc(kits.kitName(mine.base))}, ${n} sound${n === 1 ? '' : 's'} changed` : id === 'acoustic' ? `Built in, recorded from a real jazz kit. ${RECORDINGS[acoustic.state]}` : 'Built in'}</span></div>
       <div class="trow kacts">
         <button data-a="hear" aria-label="Hear ${name}">▶ Hear</button>
         ${id !== now && on ? `<button data-a="use" aria-label="Use ${name}">Use</button>` : ''}
@@ -132,7 +139,7 @@ function drawList() {
 const semis = n => n ? `${n > 0 ? '+' : '−'}${Math.abs(n)}` : '0';
 // Percussion only exists in newer versions of kit.js; without it the group is left out.
 // The drums you'd most likely change come first.
-const FIRST = ['kick', 'snare', 'hihat', 'hihatOpen', 'hhfoot', 'tomHigh', 'tomMid', 'tomFloor', 'crash', 'ride'];
+const FIRST = ['kick', 'snare', 'hihat', 'hihatHalf', 'hihatOpen', 'hhfoot', 'tomHigh', 'tomMid', 'tomFloor', 'crash', 'ride', 'rideBell', 'rideCrash'];
 const rank = l => FIRST.includes(l) ? FIRST.indexOf(l) : FIRST.length;
 const GROUPS = () => [['Drums and cymbals', ALL_SOUNDS.filter(l => !INSTRUMENTS[l].perc).sort((a, b) => rank(a) - rank(b))], ['Latin percussion', ALL_SOUNDS.filter(l => INSTRUMENTS[l].perc)]].filter(([, l]) => l.length);
 
@@ -308,7 +315,7 @@ async function hearFile(f) {
 
 export default {
   id: 'sounds', title: 'Sounds',
-  mount(root, app, rest) { el = root; window.addEventListener('kitchange', onKit); this.route(rest || []); },
+  mount(root, app, rest) { el = root; window.addEventListener('kitchange', onKit); window.addEventListener('recorded', onRecorded); this.route(rest || []); },
   route([id]) { if (id) kitScreen(decodeURIComponent(id)); else listScreen(); },
-  unmount() { visit++; clearTimeout(toastTimer); window.removeEventListener('kitchange', onKit); el = null; }
+  unmount() { visit++; clearTimeout(toastTimer); window.removeEventListener('kitchange', onKit); window.removeEventListener('recorded', onRecorded); el = null; }
 };

@@ -1,4 +1,10 @@
-The recordings in this folder are from the "Fluid (R3) General MIDI SoundFont"
+The .ogg files in this folder (tumba, muted conga, cuica) are from "Virtuosity
+Drums" by Versilian Studios and Karoryfer Lecolds, released under CC0 1.0. See
+../acoustic/LICENSE.txt.
+
+The .flac files are a different collection, with this license:
+
+They are from the "Fluid (R3) General MIDI SoundFont"
 by Frank Wen, trimmed, mixed to mono and saved as FLAC by
 tools/build_percussion.py.
 

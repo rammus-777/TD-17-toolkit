@@ -1,0 +1,16 @@
+The recordings in this folder are from "Virtuosity Drums" by Versilian Studios
+and Karoryfer Lecolds, a jazz kit played with sticks by Austin McMahon at
+Virtuosity Musical Instruments in Boston:
+
+    https://github.com/sfzinstruments/virtuosity_drums
+    (version of April 21, 2026, commit 9f04cf9a734527edfbb0a4eee1f674e45bbf71bc)
+    https://versilian-studios.com/virtuosity-drums/
+
+They were selected, mixed from several microphones, trimmed and compressed by
+tools/build_acoustic.py.
+
+The library is released under CC0 1.0 Universal: its makers gave up their
+copyright, so anyone may copy, change and share it, without asking and without
+having to give credit. Credit is given here anyway.
+
+    https://creativecommons.org/publicdomain/zero/1.0/

@@ -34,6 +34,7 @@
    ===================================================================== */
 
 import { audio, voices, outBus } from './audio.js';
+import { acoustic } from './recorded.js';
 import { KITS, KIT_ORDER, INSTRUMENTS, ALL_SOUNDS, voiceFor, setKit } from './kit.js';
 import { media, unpackPCM, newId } from './media.js';
 import { store, esc } from './storage.js';
@@ -114,8 +115,8 @@ const buffers = new Map();                     // sample key → { buf, peak } |
    recorded at a different level; bringing each file to a set level first
    means a new kit starts out balanced, and the volume slider fine-tunes.
    Cymbals sit lower than drums because they're brighter and ring longer. */
-const LEVEL = { kick: 1, snare: 0.8, rimshot: 0.85, tomHigh: 0.8, tomMid: 0.8, tomFloor: 0.85, sideStick: 0.5,
-  hihat: 0.35, hihatOpen: 0.35, hhfoot: 0.3, ride: 0.4, rideBell: 0.45, crash: 0.5, china: 0.5, splash: 0.45 };
+const LEVEL = { kick: 1, snare: 0.8, rimshot: 0.85, tomHigh: 0.8, tomMid: 0.8, tomFloor: 0.85, sideStick: 0.5, tomCrossStick: 0.5,
+  hihat: 0.35, hihatHalf: 0.35, hihatOpen: 0.35, hhfoot: 0.3, ride: 0.4, rideBell: 0.45, rideCrash: 0.5, crash: 0.5, china: 0.5, splash: 0.45 };
 const levelOf = lane => LEVEL[lane] ?? INSTRUMENTS[lane]?.peak ?? 0.55;
 
 function loadSample(key) {
@@ -132,8 +133,14 @@ function loadSample(key) {
   return job;
 }
 
-/** Get a kit's sound files ready to play. Resolves when they are. */
-export const loadKit = id => Promise.all(Object.values(customKit(id)?.pieces || {}).filter(p => p.sample).map(p => loadSample(p.sample)));
+/** Does this kit play any of the recorded Acoustic kit's sounds? */
+export const usesAcoustic = id => {
+  const k = customKit(id);
+  return k ? k.base === 'acoustic' || Object.values(k.pieces).some(p => p.from === 'acoustic') : id === 'acoustic';
+};
+/** Get a kit's sounds ready to play: your files, and the Acoustic kit's recordings if it uses them. Resolves when they are. */
+export const loadKit = id => Promise.all([usesAcoustic(id) ? acoustic.load() : null,
+  ...Object.values(customKit(id)?.pieces || {}).filter(p => p.sample).map(p => loadSample(p.sample))]);
 
 /** True if a sound's file isn't on this device (e.g. a backup from another one). */
 export const isMissing = piece => !!piece?.sample && buffers.get(piece.sample) === 'missing';
@@ -142,7 +149,7 @@ window.addEventListener('kitchange', e => loadKit(e.detail));
 
 /* ---------- playing ---------- */
 
-const ringing = new Map();                     // kit id → the open hi-hat still sounding
+const ringing = new Map();                     // kit id → the open or half-open hi-hat still sounding
 
 function playPiece(id, lane, t, v) {
   const kit = customKit(id); if (!kit) return;
@@ -152,10 +159,10 @@ function playPiece(id, lane, t, v) {
 
   // Closing the hi-hat stops the open one, as on a real pair of cymbals.
   // (Recorded open hats can ring for seconds and would blur into the groove.)
-  if (lane === 'hihat' || lane === 'hhfoot' || lane === 'hihatOpen') {
+  if (['hihat', 'hhfoot', 'hihatHalf', 'hihatOpen'].includes(lane)) {
     const open = ringing.get(id);
     if (open) { open.gain.setValueAtTime(open.vol, t); open.gain.linearRampToValueAtTime(0, t + 0.03); ringing.delete(id); }
-    if (lane === 'hihatOpen') ringing.set(id, { gain: g.gain, vol });
+    if (lane === 'hihatOpen' || lane === 'hihatHalf') ringing.set(id, { gain: g.gain, vol });
   }
 
   const s = p.sample && buffers.get(p.sample);
@@ -231,6 +238,7 @@ export function setPiece(id, lane, change) {
   if (Object.keys(p).length) k.pieces[lane] = p; else delete k.pieces[lane];
   store.save();
   if (p.sample) loadSample(p.sample);
+  if (p.from === 'acoustic') acoustic.load();
 }
 
 /** Store a sound file; returns the part of a recipe that points to it. */
@@ -326,10 +334,12 @@ async function importRecipe(r, find) {
    words and abbreviations. It's a guess to save typing: the screen shows
    every match so you can listen and correct it before the kit is made. */
 const WORDS = [                                // most specific first
+  ['tomCrossStick', /tom.*(cross|x) ?stick|(cross|x) ?stick.*tom/],
   ['rimshot', /rim ?shot/], ['sideStick', /side ?stick|cross ?stick|x ?stick|\brim\b/],
   ['china', /china/], ['splash', /splash/],
-  ['rideBell', /ride.*bell|\bbell\b/], ['ride', /ride|\brd\b/], ['crash', /crash|\bcr\b/],
+  ['rideCrash', /ride ?edge|crash(ed)? on ride|ride.*\bas\b.*crash/], ['rideBell', /ride.*bell|\bbell\b/], ['ride', /ride|\brd\b/], ['crash', /crash|\bcr\b/],
   ['hhfoot', /(hat|\bhh\b).*(foot|pedal|chick)|(foot|pedal).*(hat|\bhh\b)/],
+  ['hihatHalf', /(hat|\bhh\b).*\b(half|semi)\b|\b(half|semi)\b.*(hat|\bhh\b)/],
   ['hihatOpen', /(hat|hh).*\b(open|op|opn)\b|open ?(hi ?)?(hat|hh)|\b(op|o) ?(hat|hh)\b|\bohh?\b/],
   ['hihat', /hat|\bhh|hh\b|\bch\b/],
   ['tomFloor', /floor|\bft\b|(low?|lo) ?tom|tom ?(low?|lo|l|3|4)\b/], ['tomMid', /mid(dle)? ?tom|tom ?(mid|m|2)\b|rack ?tom ?2/],
@@ -345,8 +355,8 @@ export function guessLane(path) {
   // The file's own name first, then the folder it's in ("Snares/01.wav").
   for (const text of [parts.pop(), parts.pop() || ''].map(plain)) {
     if (!text) continue;
-    // Percussion: every word of the instrument's name appears ("high conga").
-    const perc = ALL_SOUNDS.find(l => INSTRUMENTS[l].perc && plain(INSTRUMENTS[l].name.replace(/\(.*\)/, '')).split(' ').every(w => text.split(' ').includes(w)));
+    // Percussion: every word of the instrument's name appears ("high conga"). Longest names first, so "muted high conga" isn't taken for a high conga.
+    const perc = [...ALL_SOUNDS].sort((a, b) => INSTRUMENTS[b].name.length - INSTRUMENTS[a].name.length).find(l => INSTRUMENTS[l].perc && plain(INSTRUMENTS[l].name.replace(/\(.*\)/, '')).split(' ').every(w => text.split(' ').includes(w)));
     if (perc) return perc;
     if (/cow ?bell|clap|loop|\bbpm\b/.test(text)) return null;
     const hit = WORDS.find(([, re]) => re.test(text));

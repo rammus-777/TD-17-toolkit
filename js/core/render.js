@@ -164,6 +164,7 @@ function makeNote(Flow, n) {
   if (n.ghost) Flow.Parenthesis.buildAndAttach([note]);
   const above = t => new Flow.Annotation(t).setVerticalJustification(Flow.Annotation.VerticalJustify.TOP).setFont('Arial', 10, 'normal');
   if (n.open) note.addModifier(above('o'), 0);
+  else if (n.half) note.addModifier(above('ø'), 0);       // half-open hi-hat: the open circle with a line through it
   if (n.choke) note.addModifier(above('choke'), 0);
   // Percussion staff: each note's short code underneath (one line per drum).
   for (const t of n.labels || []) note.addModifier(new Flow.Annotation(t).setVerticalJustification(Flow.Annotation.VerticalJustify.BOTTOM).setFont('Arial', 10, 'bold'), 0);

@@ -118,7 +118,7 @@ export function toScore(bars, { legend = {}, ghosts = false, bpm = 90 } = {}) {
         here.push(o);
       }
       // An open hi-hat rings until the "+", or the next time the hi-hat is played.
-      const shut = n.closed || here.some(o => ['hihat', 'hihatOpen', 'hhfoot'].includes(o.s));
+      const shut = n.closed || here.some(o => ['hihat', 'hihatHalf', 'hihatOpen', 'hhfoot'].includes(o.s));
       if (hat && shut) { if (at - hat.b <= 4) hat.ring = r6(at - hat.b); hat = null; }
       hat = here.find(o => o.s === 'hihatOpen') || hat;
       // Flams, sticking and rolls belong to the hands, so to the drum the hands play: the snare or a tom first.
