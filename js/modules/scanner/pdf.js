@@ -7,6 +7,10 @@
    vendor/pdfjs) follows those instructions and draws each page. From there
    a page goes the same way as a photo, only sharper: no shadows, no curves.
 
+   One thing a photo doesn't have: the words in a PDF are stored as text. They're
+   handed over too, each with its place on the picture and the name of its
+   font (words.js needs that to tell words from notes).
+
    PDF.js is about 2 MB, so it's loaded only when you pick a PDF.
    ===================================================================== */
 
@@ -36,7 +40,8 @@ export function pageList(text, count) {
 }
 
 /**
- * A PDF file → [{ name, blob (PNG) }], one per page wanted.
+ * A PDF file → [{ name, blob (PNG), text: [{ t, font, x, y, w, h }] }], one per page wanted.
+ * (x, y: top left corner. All in pixels of the picture.)
  *   which       the page list as typed, see pageList()
  *   onPage(i, n)  called before each page is drawn
  */
@@ -44,7 +49,7 @@ export async function pdfPages(file, which = '', onPage = () => {}) {
   const lib = await import(HOME + 'pdf.min.mjs');
   lib.GlobalWorkerOptions.workerSrc = HOME + 'pdf.worker.min.mjs';
   // wasmUrl: helpers for the picture formats used in scanned books.
-  const task = lib.getDocument({ data: new Uint8Array(await file.arrayBuffer()), wasmUrl: HOME + 'wasm/' });
+  const task = lib.getDocument({ data: new Uint8Array(await file.arrayBuffer()), wasmUrl: HOME + 'wasm/', fontExtraProperties: true });      // (without that last one, fonts have no names)
   try {
     let doc;
     try { doc = await task.promise; }
@@ -58,9 +63,26 @@ export async function pdfPages(file, which = '', onPage = () => {}) {
       await page.render({ canvas, viewport, background: '#fff' }).promise;
       const blob = await new Promise(ok => canvas.toBlob(ok, 'image/png'));
       if (!blob) throw new Error('the browser ran out of memory for this page');
-      out.push({ name: `${base}, page ${n}`, blob });
+      out.push({ name: `${base}, page ${n}`, blob, text: await wordsOf(lib, page, viewport) });
       canvas.width = canvas.height = 0; page.cleanup();      // give the memory back right away (phones)
     }
     return out;
   } finally { task.destroy(); }
+}
+
+/** The text on a page, and where it is. Nothing here is essential, so a problem just means no words. */
+async function wordsOf(lib, page, viewport) {
+  try {
+    const out = [], names = {};
+    for (const i of (await page.getTextContent()).items) {
+      if (!i.str?.trim()) continue;
+      const m = lib.Util.transform(viewport.transform, i.transform), h = Math.hypot(m[2], m[3]);
+      if (Math.abs(m[1]) > 0.1 * Math.abs(m[0])) continue;                      // sideways text
+      // The font's real name is known once the page has been drawn.
+      names[i.fontName] ??= page.commonObjs.has(i.fontName) ? page.commonObjs.get(i.fontName)?.name || '' : '';
+      // Text is placed by its baseline. Letters reach about 4/5 of their size above it.
+      out.push({ t: i.str, font: names[i.fontName], x: m[4], y: m[5] - 0.8 * h, w: i.width * viewport.scale, h });
+    }
+    return out;
+  } catch { return []; }
 }

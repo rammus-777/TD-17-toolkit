@@ -57,7 +57,9 @@ export class DrumPanel {
   /** box: the panel's element. ctx: { song, app, player, onChange(), wave }
       For a scanned chart (modules/scanner): scan: true, `song` is the chart, `player`
       a ChartPlayer, and onDraw(from, to) is told which bars are showing.
-      onScore(score), if given, hears about every new or changed drum part. */
+      onScore(score), if given, hears about every new or changed drum part.
+      Also only for scanned charts: afterEdit(the score before, as JSON) can add to an edit, and
+      barLabel(from, to) and barNumber(bar) name bars that are played more than once. */
   constructor(box, ctx) {
     Object.assign(this, ctx);
     this.box = box;
@@ -124,7 +126,7 @@ export class DrumPanel {
     this.undo.push(JSON.stringify(this.score));
     if (this.undo.length > UNDO_MAX) this.undo.shift();
     this.redo = [];
-    fn();
+    fn(); this.afterEdit?.(this.undo[this.undo.length - 1]);
     // Selected notes that no longer exist drop out of the selection.
     const live = new Set(this.score.notes.map(n => n.id));
     for (const id of [...this.sel]) if (!live.has(id)) this.sel.delete(id);
@@ -378,7 +380,7 @@ export class DrumPanel {
     const from = this.page, to = from + n;
     // Bar 0 and below: a pickup (notes before the first downbeat).
     const one = this.one, bars = this.bars;
-    this.box.querySelector('#dBars').textContent = this.scan ? (n === 1 ? `Bar ${from + one}` : `Bars ${from + one}–${Math.min(to, this.lastBar()) - 1 + one}`)
+    this.box.querySelector('#dBars').textContent = this.barLabel ? this.barLabel(from, Math.min(to, this.lastBar())) : this.scan ? (n === 1 ? `Bar ${from + one}` : `Bars ${from + one}–${Math.min(to, this.lastBar()) - 1 + one}`)
       : n === 1 ? (from + 1 <= 0 ? 'Pickup' : `Bar ${from + 1}`)
       : from + 1 <= 0 ? (to >= 1 ? `Pickup, bars 1–${to}` : 'Pickup') : `Bars ${from + 1}–${to}`;
     // The meters of the bars on screen: "4/4", or "4/4, 7/8" if it changes here.
@@ -400,7 +402,7 @@ export class DrumPanel {
     for (const st of ds.staves(this.score, from, to)) {
       if (st.title) box.insertAdjacentHTML('beforeend', `<p class="stafftitle"><b>${st.title}</b> ${esc(st.key)}</p>`);
       const div = box.appendChild(document.createElement('div'));
-      this.vf.push(...renderPattern(div, st.pattern, this.score.meter, { repeat: false, firstBar: from + one, perLine: n, grow: true }));
+      this.vf.push(...renderPattern(div, st.pattern, this.score.meter, { repeat: false, firstBar: this.barNumber?.(from) ?? from + one, perLine: n, grow: true }));
       this.vfPat.push(...st.pattern.notes); ids.push(...st.ids);
     }
     this.vf.forEach((el, i) => {

@@ -74,6 +74,10 @@ offline once it has been opened once.
   loop, correct, save as MIDI or copy to a song. Your photo is shown right
   above the result, and bars that don't add up are listed for checking. Reads
   standard and handwritten-style (jazz) music fonts on five-line staves.
+  Follows repeat signs, 1st/2nd endings, D.S. and coda, and (in PDFs) written
+  instructions such as "half open hi hat". If the page names a sound the
+  Toolkit doesn't have, it says so and asks what to play instead. Can find where
+  a chart starts in a song you've transcribed, and check its tempo.
 
 ## How the code is organised
 

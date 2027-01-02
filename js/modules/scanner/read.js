@@ -61,7 +61,14 @@ export function symbols(y, cols) {
     const o = s.x * WIDTH, yes = n => sig(y[o + n]);
     if (s.kind === NOTE) {
       s.heads = []; s.doubt = 0; const doubt = l => { s.doubt = Math.max(s.doubt, 1 - Math.exp(l)); };      // how unsure about its least clear part
-      for (let i = 0; i < NPOS; i++) { const l = logp(y, o + at.heads + i * 9, 9), h = top(l); doubt(l[h]); if (h) s.heads.push({ pos: LO + i, type: HEADS[h], p: Math.exp(l[h]), paren: yes(at.paren + i) > 0.5 }); }
+      const all = Array.from({ length: NPOS }, (_, i) => logp(y, o + at.heads + i * 9, 9)), some = i => all[i] ? 1 - Math.exp(all[i][0]) : 0;
+      all.forEach((l, i) => {
+        let h = top(l);
+        // A head that's clearly there but could be an x or a star: 24% and 24% each lose to 45% "nothing", though together they win.
+        // (Not next to another head: then the question is which of the two places it's in, and that's one head.)
+        if (!h && some(i) > 0.5 && some(i - 1) < 0.3 && some(i + 1) < 0.3) { const best = 1 + top(l.slice(1)); if (/^(x|star)$/.test(HEADS[best])) h = best; }
+        doubt(l[h]); if (h) s.heads.push({ pos: LO + i, type: HEADS[h], p: Math.exp(l[h]), paren: yes(at.paren + i) > 0.5, l });
+      });
       // A note must have a head: if none is likely enough, take the likeliest.
       if (!s.heads.length) {
         let b = null; for (let i = 0; i < NPOS; i++) { const l = logp(y, o + at.heads + i * 9, 9); for (let h = 1; h < 9; h++) if (!b || l[h] > b.l) b = { l: l[h], pos: LO + i, type: HEADS[h] }; }
@@ -78,9 +85,19 @@ export function symbols(y, cols) {
     } else if (s.kind === BAR) s.bar = BARS[top(logp(y, o + at.bar, 5))];
     else if (s.kind === SIG) { s.num = NUMS[top(logp(y, o + at.num, 9))]; s.den = DENS[top(logp(y, o + at.den, 5))]; }
   }
+  // Torn between two shapes? Then go with the one that's used in the same place elsewhere on this line.
+  const seen = {}; for (const s of out) for (const h of s.heads || []) { const k = seen[h.pos] ||= {}; k[h.type] = Math.max(k[h.type] || 0, h.p); }
+  for (const s of out) for (const h of s.heads || []) if (h.l) {
+    if (h.p < 0.6) for (const t in seen[h.pos]) { const p = Math.exp(h.l[HEADS.indexOf(t)]); if (t !== h.type && seen[h.pos][t] > h.p && p > 0.1) { h.type = t; h.p = p; } }
+    delete h.l;
+  }
+  // One rest seen as both an upper and a lower one: if either is doubtful, it's a single rest.
+  for (const s of out) if (s.kind === REST_D) { const u = out.find(r => r.kind === REST_U && Math.abs(r.x - s.x) <= 1 && top(r.len) === top(s.len)); if (u && Math.min(u.p, s.p) < 0.7) { const weak = u.p < s.p ? u : s; weak.p = Math.min(weak.p, 0.3); } }
   // A small percussion clef (two thick strokes) looks a lot like a rest. Nothing
   // but a clef belongs that close to the start of a line, so doubt it there.
   for (const s of out) if (s.x < CLEF && (s.kind === REST_U || s.kind === REST_D)) s.p = Math.min(0.45, s.p * 0.3);
+  // The same goes for a faint note there. (Not for a clear one: some books print the clef on the first line only.)
+  for (const s of out) if (s.x < CLEF && s.kind === NOTE && s.p < SURE) s.p *= 0.3;
   return out.filter(s => s.p >= 0.1).sort((a, b) => a.x - b.x || a.kind - b.kind);
 }
 
