@@ -12,9 +12,10 @@
         percussion model only when asked for.
      3. blend() and decode(): combine what they say and turn it into hits.
 
-   in:  { left, right, latin }               the drums stem at 44.1 kHz;
+   in:  { left, right, latin, kit }               the drums stem at 44.1 kHz;
                                              latin: percussion to look for too, as
                                              ids from LATIN_SETS ([] for none)
+                                             kit: false if the song has no drum kit
    out: { type: 'progress', done }           0…1, repeatedly
         { type: 'result', hits: [{ t, s, strength, vel, loud }], seconds }
               t seconds, s a sound from kit.js, vel how hard (the
@@ -62,7 +63,7 @@ async function listen(name, spec, frames, onProgress) {
 self.onmessage = async e => {
   const t0 = performance.now();
   try {
-    const { left, right, latin } = e.data;
+    const { left, right, latin, kit = true } = e.data;
     const mono = new Float32Array(left.length);
     for (let i = 0; i < mono.length; i++) mono[i] = (left[i] + right[i]) / 2;
 
@@ -70,7 +71,7 @@ self.onmessage = async e => {
     const { data: spec, frames } = features(mono, d => post({ type: 'progress', done: d * 0.15 }));
 
     // 2. The models, one after another, sharing the rest of the progress bar.
-    const names = ['adtof', 'drums', ...(latin.length ? ['latin'] : [])], out = {};
+    const names = [...(kit ? ['adtof', 'drums'] : []), ...(latin.length ? ['latin'] : [])], out = {};
     for (const [i, name] of names.entries()) {
       out[name] = await listen(name, spec, frames, d => post({ type: 'progress', done: 0.15 + 0.85 * (i + d) / names.length }));
     }
@@ -80,7 +81,7 @@ self.onmessage = async e => {
       const f = Math.round(h.t * 100) * list.length + h.c;
       return { t: h.t, s: list[h.c], strength: h.strength, vel: Math.max(0.05, Math.min(1, hard[f])), loud: peakAt(mono, h.t) };
     });
-    let hits = collect(blend(out.adtof.activations, out.drums.activations, frames), out.drums.hardness, DRUMS, DRUM_SETS, TRUST);
+    let hits = kit ? collect(blend(out.adtof.activations, out.drums.activations, frames), out.drums.hardness, DRUMS, DRUM_SETS, TRUST) : [];
     if (latin.length) hits = merge(hits, collect(out.latin.activations, out.latin.hardness, LATIN, LATIN_SETS.filter(x => latin.includes(x.id)), undefined, h => settlePairs(h, spec, frames)));
     post({ type: 'result', hits, seconds: (performance.now() - t0) / 1000 });
   } catch (err) {

@@ -258,7 +258,9 @@ export class DrumPanel {
 
   /* Listening for Latin percussion is a choice per song, one instrument at
      a time and all off by default: the listener imagines instruments that
-     aren't there, so it only reports the ones you say are. */
+     aren't there, so it only reports the ones you say are.
+     "No drum kit": many Latin bands have no kit, but the drum listener has
+     never heard a conga or a güiro and writes them down as snare hits. */
   latinBox() {
     if (!LATIN_READY) return '';
     const on = this.song.latin || [];
@@ -266,11 +268,18 @@ export class DrumPanel {
       <p class="hint">Tick only what you can hear in this song. Mistakes are common, so check these notes.</p>
       <div class="latinlist">${LATIN_SETS.map(x =>
         `<label class="chk"><input type="checkbox" data-latin="${x.id}" ${on.includes(x.id) ? 'checked' : ''}> ${x.name}</label>`).join('')}</div>
+      <label class="chk"><input type="checkbox" id="dNoKit" ${this.song.noKit ? 'checked' : ''} ${on.length ? '' : 'disabled'}> No drum kit in this song, only percussion</label>
     </details>`;
   }
   bindLatin() {
     const boxes = [...this.box.querySelectorAll('[data-latin]')];
-    for (const c of boxes) c.onchange = () => { this.song.latin = boxes.filter(b => b.checked).map(b => b.dataset.latin); this.onChange?.(); };
+    const noKit = this.box.querySelector('#dNoKit');
+    for (const c of boxes) c.onchange = () => {
+      this.song.latin = boxes.filter(b => b.checked).map(b => b.dataset.latin);
+      noKit.disabled = !this.song.latin.length;       // with nothing ticked there'd be nothing to listen for
+      this.onChange?.();
+    };
+    if (noKit) noKit.onchange = () => { this.song.noKit = noKit.checked; this.onChange?.(); };
   }
 
   confirm(btn, text, fn) {
@@ -318,7 +327,7 @@ export class DrumPanel {
     for (const st of ds.staves(this.score, from, to)) {
       if (st.title) box.insertAdjacentHTML('beforeend', `<p class="stafftitle"><b>${st.title}</b> ${esc(st.key)}</p>`);
       const div = box.appendChild(document.createElement('div'));
-      this.vf.push(...renderPattern(div, st.pattern, this.score.meter, { repeat: false, firstBar: from + 1, perLine: n }));
+      this.vf.push(...renderPattern(div, st.pattern, this.score.meter, { repeat: false, firstBar: from + 1, perLine: n, grow: true }));
       this.vfPat.push(...st.pattern.notes); ids.push(...st.ids);
     }
     this.vf.forEach((el, i) => {
@@ -656,7 +665,8 @@ export class DrumPanel {
         };
         worker.onerror = e => fail(new Error(e.message || 'the transcriber stopped unexpectedly'));
         const [L, R] = channels.map(c => new Float32Array(c));
-        worker.postMessage({ left: L, right: R, latin: LATIN_READY ? s.latin || [] : [] }, [L.buffer, R.buffer]);
+        const latin = LATIN_READY ? s.latin || [] : [];
+        worker.postMessage({ left: L, right: R, latin, kit: !(s.noKit && latin.length) }, [L.buffer, R.buffer]);
       });
       worker.terminate(); this.job = null;
       let hits = result.hits.map(h => ({ ...h, t: h.t + shift }));
